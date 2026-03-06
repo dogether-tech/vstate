@@ -1,0 +1,129 @@
+package config
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+
+	"gopkg.in/yaml.v3"
+)
+
+const FileName = "vstate.yaml"
+
+type Config struct {
+	Version int           `yaml:"version"`
+	Project ProjectConfig `yaml:"project"`
+	Runtime RuntimeConfig `yaml:"runtime"`
+	Storage StorageConfig `yaml:"storage"`
+}
+
+type ProjectConfig struct {
+	Name string `yaml:"name"`
+}
+
+type RuntimeConfig struct {
+	Provider string `yaml:"provider"`
+	Mode     string `yaml:"mode"`
+}
+
+type StorageConfig struct {
+	Backend string      `yaml:"backend"`
+	Local   LocalConfig `yaml:"local"`
+	S3      S3Config    `yaml:"s3"`
+}
+
+type LocalConfig struct {
+	BaseDir string `yaml:"base_dir"`
+}
+
+type S3Config struct {
+	Bucket    string `yaml:"bucket"`
+	Prefix    string `yaml:"prefix"`
+	Region    string `yaml:"region"`
+	Endpoint  string `yaml:"endpoint"`
+	PathStyle bool   `yaml:"path_style"`
+}
+
+func Default() Config {
+	return Config{
+		Version: 1,
+		Project: ProjectConfig{Name: filepath.Base(mustGetwd())},
+		Runtime: RuntimeConfig{
+			Provider: "cursor",
+			Mode:     "interactive",
+		},
+		Storage: StorageConfig{
+			Backend: "local",
+			Local: LocalConfig{
+				BaseDir: ".vstate",
+			},
+		},
+	}
+}
+
+func Load(path string) (Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg := Default()
+	if err := yaml.Unmarshal(raw, &cfg); err != nil {
+		return Config{}, err
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+
+	return cfg, nil
+}
+
+func Save(path string, cfg Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	out, err := yaml.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, out, 0o644)
+}
+
+func (c Config) Validate() error {
+	if c.Version <= 0 {
+		return errors.New("version deve ser maior que zero")
+	}
+	if c.Runtime.Provider == "" {
+		return errors.New("runtime.provider nao pode ser vazio")
+	}
+	if c.Runtime.Mode == "" {
+		return errors.New("runtime.mode nao pode ser vazio")
+	}
+
+	switch c.Storage.Backend {
+	case "local":
+		if c.Storage.Local.BaseDir == "" {
+			return errors.New("storage.local.base_dir nao pode ser vazio")
+		}
+	case "s3":
+		if c.Storage.S3.Bucket == "" {
+			return errors.New("storage.s3.bucket nao pode ser vazio")
+		}
+		if c.Storage.S3.Region == "" {
+			return errors.New("storage.s3.region nao pode ser vazio")
+		}
+	default:
+		return errors.New("storage.backend invalido: use local ou s3")
+	}
+
+	return nil
+}
+
+func mustGetwd() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "project"
+	}
+	return wd
+}
