@@ -133,13 +133,35 @@ Diff:
 }
 
 func runCursorAgentForOutput(prompt string) (string, error) {
+	jsonResult, jsonErr := runAgentWithFormat(prompt, "stream-json")
+	if jsonErr == nil {
+		result := extractAssistantText(jsonResult)
+		if result != "" {
+			return result, nil
+		}
+	}
+
+	plainResult, plainErr := runAgentWithFormat(prompt, "")
+	if plainErr != nil {
+		if jsonErr != nil {
+			return "", fmt.Errorf("cursor agent failed: %w", jsonErr)
+		}
+		return "", fmt.Errorf("cursor agent failed: %w", plainErr)
+	}
+
+	return strings.TrimSpace(plainResult), nil
+}
+
+func runAgentWithFormat(prompt, format string) (string, error) {
 	args := []string{
 		"agent",
 		"--print",
-		"--output-format", "stream-json",
 		"--force",
-		prompt,
 	}
+	if format != "" {
+		args = append(args, "--output-format", format)
+	}
+	args = append(args, prompt)
 
 	cmd := exec.Command("cursor", args...)
 	var stdout, stderr bytes.Buffer
@@ -147,10 +169,10 @@ func runCursorAgentForOutput(prompt string) (string, error) {
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("cursor agent failed: %w\nstderr: %s", err, stderr.String())
+		return "", fmt.Errorf("cursor agent: %w\nstderr: %s", err, stderr.String())
 	}
 
-	return extractAssistantText(stdout.String()), nil
+	return stdout.String(), nil
 }
 
 func extractAssistantText(raw string) string {
@@ -166,20 +188,39 @@ func extractAssistantText(raw string) string {
 			continue
 		}
 
-		msgType, _ := obj["type"].(string)
-		if msgType != "content" && msgType != "text" && msgType != "assistant" {
-			continue
-		}
-
-		if text, ok := obj["content"].(string); ok && text != "" {
-			parts = append(parts, text)
-		}
-		if text, ok := obj["text"].(string); ok && text != "" {
-			parts = append(parts, text)
+		for _, key := range []string{"content", "text", "message", "delta", "value"} {
+			if text, ok := obj[key].(string); ok && text != "" {
+				parts = append(parts, text)
+				break
+			}
+			if nested, ok := obj[key].(map[string]any); ok {
+				for _, innerKey := range []string{"content", "text", "value"} {
+					if text, ok := nested[innerKey].(string); ok && text != "" {
+						parts = append(parts, text)
+						break
+					}
+				}
+			}
 		}
 	}
 
 	return strings.Join(parts, "")
+}
+
+func extractPlainText(raw string) string {
+	var nonJSON []string
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		var obj map[string]any
+		if json.Unmarshal([]byte(trimmed), &obj) == nil {
+			continue
+		}
+		nonJSON = append(nonJSON, trimmed)
+	}
+	return strings.Join(nonJSON, "\n")
 }
 
 func cleanCommitMessage(msg string) string {
