@@ -1,0 +1,105 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/dogether-tech/vstate/internal/commands"
+)
+
+// Set at build time via -ldflags "-X main.version=..."
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		printUsage()
+		os.Exit(1)
+	}
+
+	switch os.Args[1] {
+	case "init":
+		if err := runInit(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "clear":
+		if err := runClear(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "run":
+		if err := runRun(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "help", "--help", "-h":
+		printUsage()
+	default:
+		exitWithError(fmt.Errorf("unknown command: %s", os.Args[1]))
+	}
+}
+
+func runInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	var opts commands.InitOptions
+	fs.StringVar(&opts.Backend, "backend", "local", "Storage backend: local|s3")
+	fs.StringVar(&opts.Target, "target", ".", "Target directory where the vstate project will be created")
+	fs.StringVar(&opts.Target, "t", ".", "Shortcut for --target")
+	fs.StringVar(&opts.BaseDir, "base-dir", ".vstate", "Base directory for local backend")
+	fs.StringVar(&opts.Bucket, "bucket", "", "Bucket S3")
+	fs.StringVar(&opts.Prefix, "prefix", "", "S3 prefix")
+	fs.StringVar(&opts.Region, "region", "", "S3 region")
+	fs.StringVar(&opts.Endpoint, "endpoint", "", "Optional S3 endpoint")
+	fs.BoolVar(&opts.PathStyle, "path-style", false, "Force path-style for S3-compatible providers")
+	fs.StringVar(&opts.Provider, "provider", "cursor", "Runtime provider: cursor")
+	fs.StringVar(&opts.InstructionsDir, "instructions-dir", "instructions", "Instructions directory visible at project root")
+	fs.StringVar(&opts.RulesDir, "rules-dir", ".vstate/scripts/rules", "Agent rules directory")
+	fs.StringVar(&opts.SkillsDir, "skills-dir", ".vstate/scripts/skills", "Agent skills directory")
+	fs.BoolVar(&opts.Force, "force", false, "Overwrite existing vstate.yaml")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return commands.Init(opts)
+}
+
+func runRun(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	var opts commands.RunOptions
+	fs.StringVar(&opts.Target, "target", ".", "Target directory of the vstate project")
+	fs.StringVar(&opts.Target, "t", ".", "Shortcut for --target")
+	fs.StringVar(&opts.TaskID, "task", "", "Task ID (optional, e.g., TAREFA-001)")
+	fs.StringVar(&opts.Context, "context", "", "Target context (optional, e.g., core)")
+	fs.BoolVar(&opts.DryRun, "dry-run", false, "Do not execute, only print the plan")
+
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return commands.Run(opts)
+}
+
+func runClear(args []string) error {
+	if len(args) == 0 || args[0] != "project" {
+		return errors.New("usage: vstate clear project [--target <dir>]")
+	}
+	fs := flag.NewFlagSet("clear project", flag.ContinueOnError)
+	target := fs.String("target", ".", "Target directory of the vstate project")
+	fs.StringVar(target, "t", ".", "Shortcut for --target")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	return commands.ClearProject(*target)
+}
+
+func printUsage() {
+	fmt.Println("vstate - versioned state framework")
+	fmt.Println("")
+	fmt.Println("Usage:")
+	fmt.Println("  vstate init [flags]")
+	fmt.Println("  vstate clear project [--target <dir>]")
+	fmt.Println("  vstate run [--target <dir>] --task TAREFA-001 --context core [--dry-run]")
+}
+
+func exitWithError(err error) {
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	os.Exit(1)
+}
