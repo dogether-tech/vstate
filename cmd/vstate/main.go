@@ -23,6 +23,10 @@ func main() {
 		if err := runInit(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
+	case "config":
+		if err := runConfig(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
 	case "clear":
 		if err := runClear(os.Args[2:]); err != nil {
 			exitWithError(err)
@@ -31,6 +35,8 @@ func main() {
 		if err := runRun(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
+	case "version", "--version", "-v":
+		fmt.Printf("vstate %s\n", version)
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -90,6 +96,18 @@ func runClear(args []string) error {
 	return commands.ClearProject(*target)
 }
 
+func runConfig(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: vstate config update")
+	}
+	switch args[0] {
+	case "update":
+		return commands.ConfigUpdate(version)
+	default:
+		return fmt.Errorf("unknown config subcommand: %s (available: update)", args[0])
+	}
+}
+
 func printUsage() {
 	fmt.Println("vstate - versioned state framework")
 	fmt.Println("")
@@ -97,6 +115,8 @@ func printUsage() {
 	fmt.Println("  vstate init [flags]")
 	fmt.Println("  vstate clear project [--target <dir>]")
 	fmt.Println("  vstate run [--target <dir>] --task TAREFA-001 --context core [--dry-run]")
+	fmt.Println("  vstate config update")
+	fmt.Println("  vstate version")
 }
 
 func exitWithError(err error) {

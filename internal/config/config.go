@@ -25,6 +25,7 @@ type ProjectConfig struct {
 
 type RuntimeConfig struct {
 	Provider string `yaml:"provider"`
+	Model    string `yaml:"model"`
 }
 
 type PathsConfig struct {
@@ -63,6 +64,7 @@ func Default() Config {
 		Project: ProjectConfig{Name: filepath.Base(mustGetwd())},
 		Runtime: RuntimeConfig{
 			Provider: "cursor",
+			Model:    "auto",
 		},
 		Paths: PathsConfig{
 			InstructionsDir: "instructions",
@@ -125,6 +127,9 @@ func (c Config) Validate() error {
 	}
 	if c.Runtime.Provider != "cursor" {
 		return errors.New("invalid runtime.provider: use cursor")
+	}
+	if c.Runtime.Model == "" {
+		return errors.New("runtime.model cannot be empty (use 'auto' for default)")
 	}
 	if c.Paths.InstructionsDir == "" {
 		return errors.New("paths.instructions_dir cannot be empty")

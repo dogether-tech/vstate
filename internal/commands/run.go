@@ -56,6 +56,7 @@ func Run(opts RunOptions) error {
 	prompt := buildPrompt(cfg, opts, rulesDir)
 
 	fmt.Printf("provider: %s\n", cfg.Runtime.Provider)
+	fmt.Printf("model: %s\n", cfg.Runtime.Model)
 	fmt.Printf("target: %s\n", targetDir)
 	fmt.Printf("task: %s\n", opts.TaskID)
 	fmt.Printf("context: %s\n\n", opts.Context)
@@ -74,7 +75,7 @@ func Run(opts RunOptions) error {
 		return fmt.Errorf("unsupported provider for run: %s (currently only cursor)", cfg.Runtime.Provider)
 	}
 
-	return runCursorAgent(targetDir, prompt)
+	return runCursorAgent(targetDir, prompt, cfg.Runtime.Model)
 }
 
 func ensureLocalReady(instructionsDir, rulesDir, skillsDir, baseDir string) error {
@@ -184,7 +185,7 @@ func buildBootstrapRuntimeContext(cfg config.Config, resolvedRulesDir string) st
 	return b.String()
 }
 
-func runCursorAgent(workspacePath, prompt string) error {
+func runCursorAgent(workspacePath, prompt, model string) error {
 	args := []string{
 		"agent",
 		"--workspace", workspacePath,
@@ -192,8 +193,11 @@ func runCursorAgent(workspacePath, prompt string) error {
 		"--output-format", "stream-json",
 		"--stream-partial-output",
 		"--force",
-		prompt,
 	}
+	if model != "" && model != "auto" {
+		args = append(args, "--model", model)
+	}
+	args = append(args, prompt)
 	cmd := exec.Command("cursor", args...)
 	cmd.Stdin = os.Stdin
 

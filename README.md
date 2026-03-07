@@ -10,30 +10,42 @@ Go CLI/framework to apply the **Versioned State** protocol with humans and LLM a
 
 This detects your OS and architecture, downloads the latest release binary, and installs it to `/usr/local/bin`.
 
+To update an existing installation to the latest release:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/dogether-tech/vstate/main/update.sh)"
+```
+
+Or, if vstate is already installed:
+
+```bash
+vstate config update
+```
+
 ## Quick commands
 
 ```bash
 # Initialize in the current directory (local backend)
-go run ./cmd/vstate init
+vstate init
 
 # Clear an initialized vstate project
-go run ./cmd/vstate clear project
+vstate clear project
 
 # Initialize in another target directory
-go run ./cmd/vstate init --target ../my-project
+vstate init --target ../my-project
 # shortcut
-go run ./cmd/vstate init -t ../my-project
+vstate init -t ../my-project
 
 # Run with explicit task/context
-go run ./cmd/vstate run --task TAREFA-001 --context core
+vstate run --task TAREFA-001 --context core
 
 # Run for another target project directory
-go run ./cmd/vstate run --target ../my-project --task TAREFA-001 --context core
+vstate run --target ../my-project --task TAREFA-001 --context core
 # shortcut
-go run ./cmd/vstate run -t ../my-project --task TAREFA-001 --context core
+vstate run -t ../my-project --task TAREFA-001 --context core
 
 # Run without task/context (autodiscovery via vstate.yaml)
-go run ./cmd/vstate run
+vstate run
 ```
 
 When `vstate init` runs, it creates:
@@ -62,6 +74,7 @@ project:
   name: my-project
 runtime:
   provider: cursor
+  model: auto
 paths:
   instructions_dir: instructions
   rules_dir: .vstate/scripts/rules
@@ -85,6 +98,15 @@ bootstrap:
     - Keep history append-only in state/task artifacts.
     - Validate changes with reproducible commands.
 ```
+
+## Model selection
+
+Set `runtime.model` in `vstate.yaml` to choose which model the Cursor agent uses:
+
+- `auto` (default) — lets Cursor pick the model automatically.
+- Any model name supported by `cursor agent --model`, e.g. `claude-4-sonnet`, `gpt-5`, `gemini-3-pro`.
+
+Run `cursor agent --list-models` to see all available models.
 
 ## Storage backends
 
