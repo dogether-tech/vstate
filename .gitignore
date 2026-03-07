@@ -13,8 +13,8 @@ cmd/vstate/vstate
 bin/
 
 # Go local caches (created during local runs)
-.gocache/
-.gopath/
+.gocache
+.gopath
 
 # VState local default storage
 .vstate/

@@ -14,6 +14,7 @@ type Config struct {
 	Version int           `yaml:"version"`
 	Project ProjectConfig `yaml:"project"`
 	Runtime RuntimeConfig `yaml:"runtime"`
+	Paths   PathsConfig   `yaml:"paths"`
 	Storage StorageConfig `yaml:"storage"`
 }
 
@@ -23,7 +24,12 @@ type ProjectConfig struct {
 
 type RuntimeConfig struct {
 	Provider string `yaml:"provider"`
-	Mode     string `yaml:"mode"`
+}
+
+type PathsConfig struct {
+	InstructionsDir string `yaml:"instructions_dir"`
+	RulesDir        string `yaml:"rules_dir"`
+	SkillsDir       string `yaml:"skills_dir"`
 }
 
 type StorageConfig struct {
@@ -50,7 +56,11 @@ func Default() Config {
 		Project: ProjectConfig{Name: filepath.Base(mustGetwd())},
 		Runtime: RuntimeConfig{
 			Provider: "cursor",
-			Mode:     "interactive",
+		},
+		Paths: PathsConfig{
+			InstructionsDir: "instructions",
+			RulesDir:        ".vstate/scripts/rules",
+			SkillsDir:       ".vstate/scripts/skills",
 		},
 		Storage: StorageConfig{
 			Backend: "local",
@@ -97,8 +107,17 @@ func (c Config) Validate() error {
 	if c.Runtime.Provider == "" {
 		return errors.New("runtime.provider nao pode ser vazio")
 	}
-	if c.Runtime.Mode == "" {
-		return errors.New("runtime.mode nao pode ser vazio")
+	if c.Runtime.Provider != "cursor" {
+		return errors.New("runtime.provider invalido: use cursor")
+	}
+	if c.Paths.InstructionsDir == "" {
+		return errors.New("paths.instructions_dir nao pode ser vazio")
+	}
+	if c.Paths.RulesDir == "" {
+		return errors.New("paths.rules_dir nao pode ser vazio")
+	}
+	if c.Paths.SkillsDir == "" {
+		return errors.New("paths.skills_dir nao pode ser vazio")
 	}
 
 	switch c.Storage.Backend {

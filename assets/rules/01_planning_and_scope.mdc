@@ -1,0 +1,12 @@
+---
+description: Plan task scope and expected outcome before coding
+alwaysApply: true
+---
+
+# Planning and Scope
+
+- Confirm task ID and target context before coding.
+- Identify what is in scope and what is out of scope.
+- Define expected behavior and validation criteria.
+- Prefer small, reversible changes over broad refactors.
+- If requirements conflict with existing state, stop and ask for clarification.

@@ -1,0 +1,12 @@
+---
+description: Keep clear module boundaries and clean architecture decisions
+alwaysApply: true
+---
+
+# Architecture and Boundaries
+
+- Keep domain logic independent from infrastructure details.
+- Depend on abstractions at boundaries, not concrete implementations.
+- Avoid leaking transport/storage concerns into core business logic.
+- Prefer composition and cohesive modules.
+- Keep public APIs stable and explicit.
