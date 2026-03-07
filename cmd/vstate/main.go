@@ -77,7 +77,7 @@ func runInit(args []string) error {
 	fs.StringVar(&opts.Endpoint, "endpoint", "", "Optional S3 endpoint")
 	fs.BoolVar(&opts.PathStyle, "path-style", false, "Force path-style for S3-compatible providers")
 	fs.StringVar(&opts.Provider, "provider", "cursor", "Runtime provider: cursor")
-	fs.StringVar(&opts.InstructionsDir, "instructions-dir", "instructions", "Instructions directory visible at project root")
+	fs.StringVar(&opts.InstructionsDir, "instructions-dir", ".vstate/instructions", "Instructions directory")
 	fs.StringVar(&opts.RulesDir, "rules-dir", ".vstate/scripts/rules", "Agent rules directory")
 	fs.StringVar(&opts.SkillsDir, "skills-dir", ".vstate/scripts/skills", "Agent skills directory")
 	fs.BoolVar(&opts.Force, "force", false, "Overwrite existing vstate.yaml")

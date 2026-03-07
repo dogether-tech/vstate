@@ -78,7 +78,7 @@ func Default() Config {
 			Model:    "auto",
 		},
 		Paths: PathsConfig{
-			InstructionsDir: "instructions",
+			InstructionsDir: ".vstate/instructions",
 			RulesDir:        ".vstate/scripts/rules",
 			SkillsDir:       ".vstate/scripts/skills",
 		},
