@@ -131,13 +131,101 @@ Run `cursor agent --list-models` to see all available models.
 - `local` (default): creates structure under `.vstate/`
 - `s3`: config is supported in `vstate.yaml` (read/write integration is the next step)
 
-## Skills created by init
+## Skills
 
-`init` creates base skills in `.vstate/scripts/skills/`:
+Skills are agent instruction sets that guide the LLM during `vstate run`. They are stored in the `skills_dir` configured in `vstate.yaml` (default: `.vstate/scripts/skills/`).
 
-- `vstate-explore`: state/context exploration with `explore` subagent
-- `vstate-implement`: delta implementation with `generalPurpose` subagent
-- `vstate-validate`: validation with `shell` subagent
+### Installing skills
+
+```bash
+# Install a built-in skill by name
+vstate install skill codenavi
+
+# Install a skill from a local folder
+vstate install skill ~/my-skills/custom-skill
+
+# Install a skill from a single SKILL.md file
+vstate install skill ./path/to/SKILL.md
+```
+
+### Enabling/disabling skills
+
+Toggle skills in `vstate.yaml`:
+
+```yaml
+skills:
+  vstate-explore:
+    enabled: true
+  codenavi:
+    enabled: false
+```
+
+### Built-in skills (enabled by default)
+
+| Skill | Description |
+|-------|-------------|
+| `vstate-explore` | Investigation and codebase navigation before changes. Uses `explore` subagent. |
+| `vstate-implement` | Surgical code implementation with coding best practices. Uses `generalPurpose` subagent. |
+| `vstate-validate` | Structured verification: build, test, lint, state consistency. Uses `shell` subagent. |
+| `vstate-plan` | Feature planning with adaptive depth (specify, design, tasks). |
+| `vstate-docs` | Documentation writing and review. |
+| `vstate-review` | Code review and PR feedback handling. |
+
+### Catalog skills (disabled by default)
+
+Install with `vstate install skill <name>`:
+
+| Skill | Description |
+|-------|-------------|
+| `codenavi` | Codebase navigator with `.notebook/` knowledge base. Investigation cycle: briefing, recon, report. |
+| `coding-guidelines` | Behavioral guidelines to reduce common LLM coding mistakes (Karpathy Guidelines). |
+| `docs-writer` | Technical documentation writer with style guide and verification process. |
+| `gh-address-comments` | Address GitHub PR review comments using `gh` CLI. |
+| `jira-assistant` | Manage Jira issues via Atlassian MCP (search, create, update, transition). |
+| `confluence-assistant` | Manage Confluence pages via Atlassian MCP. |
+| `nestjs-modular-monolith` | NestJS modular monolith with DDD, Clean Architecture, and CQRS patterns. |
+| `react-native-expert` | React Native and Expo expert for production-ready mobile apps. |
+| `shopify-developer` | Shopify development: Liquid, OS 2.0 themes, GraphQL APIs, Hydrogen, Functions. |
+| `tlc-spec-driven` | Spec-driven development with 4 adaptive phases: specify, design, tasks, execute. |
+
+## Rules
+
+Rules are `.mdc` files that define agent behavior constraints. They are stored in `rules_dir` configured in `vstate.yaml` (default: `.vstate/scripts/rules/`).
+
+### Installing rules
+
+```bash
+# Install a built-in rule by name
+vstate install rule 00_index.mdc
+
+# Install a rule from a local file
+vstate install rule ./my-rules/custom_rule.mdc
+
+# Install all rules from a local folder
+vstate install rule ~/my-rules/
+```
+
+### Built-in rules
+
+| Rule | Description |
+|------|-------------|
+| `00_index.mdc` | Master index — defines rule read order and loading strategy. |
+| `01_planning_and_scope.mdc` | Planning, scoping, and task breakdown guidelines. |
+| `02_architecture_and_boundaries.mdc` | Architecture patterns and module boundary rules. |
+| `03_code_quality_and_tests.mdc` | Code quality standards, testing requirements, and lint rules. |
+| `04_operations_and_safety.mdc` | Operational safety, deployment guardrails, and rollback procedures. |
+
+## MCP integrations
+
+Some skills leverage MCP (Model Context Protocol) servers for enhanced capabilities. Configure MCP servers in your Cursor settings to enable these integrations:
+
+| MCP Server | Used by | Purpose |
+|------------|---------|---------|
+| Context7 | `codenavi`, `tlc-spec-driven` | Up-to-date documentation for any library or framework. |
+| Atlassian | `jira-assistant`, `confluence-assistant` | Jira issue management and Confluence page management. |
+| Sequential Thinking | `nestjs-modular-monolith` | Complex architectural analysis and multi-step design decisions. |
+
+MCP servers are optional — skills work without them but provide enhanced results when connected.
 
 ## Rules templates
 

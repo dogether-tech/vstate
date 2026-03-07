@@ -72,6 +72,7 @@ func Init(opts InitOptions) error {
 		}
 	}
 	ruleNames, err := bootstrapWorkspaceAssets(
+		cfg,
 		resolvePath(targetDir, cfg.Paths.InstructionsDir),
 		resolvePath(targetDir, cfg.Paths.RulesDir),
 		resolvePath(targetDir, cfg.Paths.SkillsDir),
@@ -145,15 +146,8 @@ func bootstrapLocalState(baseDir string) error {
 	return nil
 }
 
-func bootstrapWorkspaceAssets(instructionsDir, rulesDir, skillsDir string) ([]string, error) {
-	dirs := []string{
-		instructionsDir,
-		rulesDir,
-		skillsDir,
-		filepath.Join(skillsDir, "vstate-explore"),
-		filepath.Join(skillsDir, "vstate-implement"),
-		filepath.Join(skillsDir, "vstate-validate"),
-	}
+func bootstrapWorkspaceAssets(cfg config.Config, instructionsDir, rulesDir, skillsDir string) ([]string, error) {
+	dirs := []string{instructionsDir, rulesDir, skillsDir}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, err
@@ -173,17 +167,58 @@ func bootstrapWorkspaceAssets(instructionsDir, rulesDir, skillsDir string) ([]st
 			return nil, err
 		}
 	}
-	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-explore", "SKILL.md"), []byte(vstateExploreSkill)); err != nil {
+
+	skillNames, err := assets.SkillNames()
+	if err != nil {
 		return nil, err
 	}
-	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-implement", "SKILL.md"), []byte(vstateImplementSkill)); err != nil {
+	for _, skillName := range skillNames {
+		if !cfg.IsSkillEnabled(skillName) {
+			continue
+		}
+		files, readErr := assets.SkillFiles(skillName)
+		if readErr != nil {
+			return nil, readErr
+		}
+		for relPath, content := range files {
+			dest := filepath.Join(skillsDir, skillName, relPath)
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return nil, err
+			}
+			if err := writeIfMissing(dest, content); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if err := writeIfMissing(filepath.Join(instructionsDir, "core.md"), []byte(coreInstructionTemplate)); err != nil {
 		return nil, err
 	}
-	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-validate", "SKILL.md"), []byte(vstateValidateSkill)); err != nil {
-		return nil, err
-	}
+
 	return ruleNames, nil
 }
+
+const coreInstructionTemplate = `# Core Instructions
+
+Describe the core architecture and design principles of this project.
+
+## Architecture
+
+- Apply Domain-Driven Design (DDD) principles
+- Keep bounded contexts well-defined
+- Separate domain logic from infrastructure concerns
+
+## Conventions
+
+- Write clean, idiomatic code for each stack language
+- Prefer composition over inheritance
+- Keep functions small and focused
+
+## Constraints
+
+- All public APIs must have tests
+- No business logic in controllers/handlers
+`
 
 func writeIfMissing(path string, content []byte) error {
 	if _, err := os.Stat(path); err == nil {
@@ -225,54 +260,3 @@ func ClearProject(targetDir string) error {
 	return nil
 }
 
-const vstateExploreSkill = `---
-name: vstate-explore
-description: Explores vstate contexts, pending versions, and task history before implementation. Use when starting a new vstate task or when state is unclear.
----
-
-# VState Explore
-
-## Goal
-Map current state before code changes.
-
-## Execution
-1. Launch an ` + "`explore`" + ` subagent to inspect ` + "`instructions/`" + ` and ` + "`state/tasks`" + `.
-2. Return:
-   - latest applied version per context
-   - pending versions
-   - possible conflicts
-3. Do not edit files in this phase.
-`
-
-const vstateImplementSkill = `---
-name: vstate-implement
-description: Implements a vstate delta safely after exploration. Use when a task has a clear pending version and files to change.
----
-
-# VState Implement
-
-## Goal
-Apply only one pending delta per context.
-
-## Execution
-1. Launch a ` + "`generalPurpose`" + ` subagent for implementation steps.
-2. Keep scope limited to requested task/context.
-3. Ensure append-only updates for state artifacts.
-4. Return list of changed files and rationale.
-`
-
-const vstateValidateSkill = `---
-name: vstate-validate
-description: Validates vstate changes through commands and consistency checks. Use after implementing code or state updates.
----
-
-# VState Validate
-
-## Goal
-Verify that code and state are consistent.
-
-## Execution
-1. Launch a ` + "`shell`" + ` subagent for tests/build/lint.
-2. Confirm that task/state records match implemented delta.
-3. Report failures with exact remediation suggestions.
-`

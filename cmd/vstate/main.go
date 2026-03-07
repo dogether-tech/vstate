@@ -39,6 +39,18 @@ func main() {
 		if err := runCommit(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
+	case "install":
+		if err := runInstall(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "list":
+		if err := runList(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "remove":
+		if err := runRemove(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
 	case "doctor":
 		if err := runDoctor(os.Args[2:]); err != nil {
 			exitWithError(err)
@@ -125,6 +137,73 @@ func runCommit(args []string) error {
 	return commands.Commit(*dryRun)
 }
 
+func runInstall(args []string) error {
+	if len(args) < 2 {
+		return errors.New("usage: vstate install skill <name-or-path> | vstate install rule <name-or-path>")
+	}
+	kind := args[0]
+	source := args[1]
+	fs := flag.NewFlagSet("install", flag.ContinueOnError)
+	target := fs.String("target", ".", "Target directory of the vstate project")
+	fs.StringVar(target, "t", ".", "Shortcut for --target")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	switch kind {
+	case "skill":
+		return commands.InstallSkill(source, *target)
+	case "rule":
+		return commands.InstallRule(source, *target)
+	default:
+		return fmt.Errorf("unknown install type: %s (available: skill, rule)", kind)
+	}
+}
+
+func runList(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: vstate list skill|rule [--installed] [--target <dir>]")
+	}
+	kind := args[0]
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	target := fs.String("target", ".", "Target directory of the vstate project")
+	fs.StringVar(target, "t", ".", "Shortcut for --target")
+	installed := fs.Bool("installed", false, "Show only installed items")
+	fs.BoolVar(installed, "i", false, "Shortcut for --installed")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	switch kind {
+	case "skill", "skills":
+		return commands.ListSkills(*target, *installed)
+	case "rule", "rules":
+		return commands.ListRules(*target, *installed)
+	default:
+		return fmt.Errorf("unknown list type: %s (available: skill, rule)", kind)
+	}
+}
+
+func runRemove(args []string) error {
+	if len(args) < 2 {
+		return errors.New("usage: vstate remove skill <name> | vstate remove rule <name>")
+	}
+	kind := args[0]
+	name := args[1]
+	fs := flag.NewFlagSet("remove", flag.ContinueOnError)
+	target := fs.String("target", ".", "Target directory of the vstate project")
+	fs.StringVar(target, "t", ".", "Shortcut for --target")
+	if err := fs.Parse(args[2:]); err != nil {
+		return err
+	}
+	switch kind {
+	case "skill":
+		return commands.RemoveSkill(name, *target)
+	case "rule":
+		return commands.RemoveRule(name, *target)
+	default:
+		return fmt.Errorf("unknown remove type: %s (available: skill, rule)", kind)
+	}
+}
+
 func runDoctor(args []string) error {
 	if len(args) > 0 && args[0] == "install" {
 		return commands.DoctorInstall()
@@ -140,6 +219,12 @@ func printUsage() {
 	fmt.Println("  vstate clear project [--target <dir>]")
 	fmt.Println("  vstate run [--target <dir>] --task TAREFA-001 --context core [--dry-run]")
 	fmt.Println("  vstate commit [--dry-run]")
+	fmt.Println("  vstate install skill <name-or-path> [--target <dir>]")
+	fmt.Println("  vstate install rule <name-or-path> [--target <dir>]")
+	fmt.Println("  vstate list skill [--installed|-i] [--target <dir>]")
+	fmt.Println("  vstate list rule [--installed|-i] [--target <dir>]")
+	fmt.Println("  vstate remove skill <name> [--target <dir>]")
+	fmt.Println("  vstate remove rule <name> [--target <dir>]")
 	fmt.Println("  vstate config update")
 	fmt.Println("  vstate doctor")
 	fmt.Println("  vstate doctor install")

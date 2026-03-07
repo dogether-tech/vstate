@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -53,13 +54,16 @@ func Run(opts RunOptions) error {
 		return fmt.Errorf("unsupported backend: %s", cfg.Storage.Backend)
 	}
 
-	prompt := buildPrompt(cfg, opts, rulesDir)
+	changedInstructions, unchangedNames := detectChangedInstructions(instructionsDir)
 
 	fmt.Printf("provider: %s\n", cfg.Runtime.Provider)
 	fmt.Printf("model: %s\n", cfg.Runtime.Model)
 	fmt.Printf("target: %s\n", targetDir)
 	fmt.Printf("task: %s\n", opts.TaskID)
-	fmt.Printf("context: %s\n\n", opts.Context)
+	fmt.Printf("context: %s\n", opts.Context)
+	fmt.Printf("instructions: %d changed, %d unchanged\n\n", len(changedInstructions), len(unchangedNames))
+
+	prompt := buildPrompt(cfg, opts, rulesDir, changedInstructions, unchangedNames)
 
 	if opts.DryRun {
 		fmt.Println("dry-run ativo: nenhum agente foi acionado.")
@@ -93,7 +97,7 @@ func ensureLocalReady(instructionsDir, rulesDir, skillsDir, baseDir string) erro
 	return nil
 }
 
-func buildPrompt(cfg config.Config, opts RunOptions, rulesDir string) string {
+func buildPrompt(cfg config.Config, opts RunOptions, rulesDir string, changedInstructions map[string]string, unchangedNames []string) string {
 	contextMarkdown := loadGeneralContextMarkdown()
 	taskLine := opts.TaskID
 	if taskLine == "" {
@@ -107,37 +111,179 @@ func buildPrompt(cfg config.Config, opts RunOptions, rulesDir string) string {
 	if opts.TaskID == "" && opts.Context == "" {
 		followMode = "Autodiscovery mode: follow vstate.yaml bootstrap/rules as the primary guide."
 	}
-	return fmt.Sprintf(
-		`You are a VState Agent.
-Project: %s
-Task: %s
-Context: %s
-Execution mode: %s
 
+	var b strings.Builder
+	b.WriteString("You are a VState Agent.\n")
+	b.WriteString(fmt.Sprintf("Project: %s\n", cfg.Project.Name))
+	b.WriteString(fmt.Sprintf("Task: %s\n", taskLine))
+	b.WriteString(fmt.Sprintf("Context: %s\n", contextLine))
+	b.WriteString(fmt.Sprintf("Execution mode: %s\n", followMode))
+
+	if len(cfg.Project.Stack) > 0 {
+		b.WriteString("\nProject stack:\n")
+		for component, props := range cfg.Project.Stack {
+			b.WriteString(fmt.Sprintf("  %s:\n", component))
+			for k, v := range props {
+				b.WriteString(fmt.Sprintf("    %s: %s\n", k, v))
+			}
+		}
+	}
+
+	b.WriteString(`
 Rules:
 1) Read state before execution.
 2) Apply only pending version deltas.
 3) Never delete history, append only.
 4) Register results in state/tasks.
 5) Read vstate.yaml to discover paths, rules, and guardrails before implementation.
-6) Split execution by subagent role:
-   - broad exploration -> explore subagent
-   - implementation -> generalPurpose subagent
-   - tests/commands -> shell subagent
+6) Read available skills in the skills directory before starting work.
 
-General runtime context (injected by run):
-%s
+Subagent delegation (IMPORTANT — always delegate to minimize main context):
+- Use "explore" subagent for: file discovery, codebase exploration, reading state, understanding structure.
+- Use "generalPurpose" subagent for: code implementation, refactoring, writing new features, documentation.
+- Use "shell" subagent for: running tests, build commands, git operations, validation.
+- Keep the main agent as an orchestrator: plan, delegate, verify. Avoid doing implementation directly.
+- Prefer launching multiple subagents in parallel when tasks are independent.
 
-vstate bootstrap (injected by run):
-%s
-`,
-		cfg.Project.Name,
-		taskLine,
-		contextLine,
-		followMode,
-		contextMarkdown,
-		buildBootstrapRuntimeContext(cfg, rulesDir),
-	)
+Available skills (read SKILL.md from each for detailed instructions):
+`)
+
+	enabledSkills := listEnabledSkills(cfg)
+	for _, name := range enabledSkills {
+		b.WriteString(fmt.Sprintf("- %s\n", name))
+	}
+
+	if len(changedInstructions) > 0 {
+		b.WriteString("\n--- Changed instructions (read these carefully) ---\n")
+		names := make([]string, 0, len(changedInstructions))
+		for name := range changedInstructions {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			b.WriteString(fmt.Sprintf("\n### %s\n%s\n", name, changedInstructions[name]))
+		}
+	} else {
+		b.WriteString("\nNo instruction files were changed since last commit. Read instructions/ only if needed for context.\n")
+	}
+
+	if len(unchangedNames) > 0 {
+		b.WriteString("\nUnchanged instruction files (already applied, read only if you need reference):\n")
+		for _, name := range unchangedNames {
+			b.WriteString(fmt.Sprintf("- %s\n", name))
+		}
+	}
+
+	b.WriteString(fmt.Sprintf("\nGeneral runtime context (injected by run):\n%s\n", contextMarkdown))
+	b.WriteString(fmt.Sprintf("\nvstate bootstrap (injected by run):\n%s\n", buildBootstrapRuntimeContext(cfg, rulesDir)))
+
+	return b.String()
+}
+
+func detectChangedInstructions(instructionsDir string) (changed map[string]string, unchangedNames []string) {
+	changed = make(map[string]string)
+
+	allFiles := listInstructionFiles(instructionsDir)
+	if len(allFiles) == 0 {
+		return changed, nil
+	}
+
+	modifiedSet := gitChangedFiles(instructionsDir)
+
+	if len(modifiedSet) == 0 {
+		for _, f := range allFiles {
+			content, err := os.ReadFile(filepath.Join(instructionsDir, f))
+			if err != nil {
+				continue
+			}
+			changed[f] = string(content)
+		}
+		return changed, nil
+	}
+
+	for _, f := range allFiles {
+		if modifiedSet[f] {
+			content, err := os.ReadFile(filepath.Join(instructionsDir, f))
+			if err != nil {
+				continue
+			}
+			changed[f] = string(content)
+		} else {
+			unchangedNames = append(unchangedNames, f)
+		}
+	}
+
+	return changed, unchangedNames
+}
+
+func listInstructionFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasSuffix(name, ".md") || strings.HasSuffix(name, ".txt") || strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml") {
+			files = append(files, name)
+		}
+	}
+	sort.Strings(files)
+	return files
+}
+
+func gitChangedFiles(instructionsDir string) map[string]bool {
+	result := make(map[string]bool)
+
+	absDir, err := filepath.Abs(instructionsDir)
+	if err != nil {
+		return result
+	}
+
+	cmd := exec.Command("git", "status", "--porcelain", "--", absDir)
+	out, err := cmd.Output()
+	if err != nil {
+		return result
+	}
+
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if len(line) < 4 {
+			continue
+		}
+		filePath := strings.TrimSpace(line[2:])
+		filePath = strings.TrimPrefix(filePath, "-> ")
+		rel, err := filepath.Rel(absDir, filePath)
+		if err != nil {
+			base := filepath.Base(filePath)
+			result[base] = true
+			continue
+		}
+		if !strings.HasPrefix(rel, "..") {
+			result[rel] = true
+		} else {
+			result[filepath.Base(filePath)] = true
+		}
+	}
+
+	return result
+}
+
+func listEnabledSkills(cfg config.Config) []string {
+	if cfg.Skills == nil {
+		return nil
+	}
+	var enabled []string
+	for name, sc := range cfg.Skills {
+		if sc.Enabled {
+			enabled = append(enabled, name)
+		}
+	}
+	sort.Strings(enabled)
+	return enabled
 }
 
 func resolveRunPath(targetDir, p string) string {

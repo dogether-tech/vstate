@@ -11,16 +11,22 @@ import (
 const FileName = "vstate.yaml"
 
 type Config struct {
-	Version   int             `yaml:"version"`
-	Project   ProjectConfig   `yaml:"project"`
-	Runtime   RuntimeConfig   `yaml:"runtime"`
-	Paths     PathsConfig     `yaml:"paths"`
-	Storage   StorageConfig   `yaml:"storage"`
-	Bootstrap BootstrapConfig `yaml:"bootstrap"`
+	Version   int                    `yaml:"version"`
+	Project   ProjectConfig          `yaml:"project"`
+	Runtime   RuntimeConfig          `yaml:"runtime"`
+	Paths     PathsConfig            `yaml:"paths"`
+	Storage   StorageConfig          `yaml:"storage"`
+	Skills    map[string]SkillConfig `yaml:"skills,omitempty"`
+	Bootstrap BootstrapConfig        `yaml:"bootstrap"`
+}
+
+type SkillConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 type ProjectConfig struct {
-	Name string `yaml:"name"`
+	Name  string                       `yaml:"name"`
+	Stack map[string]map[string]string `yaml:"stack,omitempty"`
 }
 
 type RuntimeConfig struct {
@@ -61,7 +67,12 @@ type BootstrapConfig struct {
 func Default() Config {
 	return Config{
 		Version: 1,
-		Project: ProjectConfig{Name: filepath.Base(mustGetwd())},
+		Project: ProjectConfig{
+			Name: filepath.Base(mustGetwd()),
+			Stack: map[string]map[string]string{
+				"backend": {"language": "go", "path": "."},
+			},
+		},
 		Runtime: RuntimeConfig{
 			Provider: "cursor",
 			Model:    "auto",
@@ -76,6 +87,24 @@ func Default() Config {
 			Local: LocalConfig{
 				BaseDir: ".vstate",
 			},
+		},
+		Skills: map[string]SkillConfig{
+			"vstate-explore":          {Enabled: true},
+			"vstate-implement":        {Enabled: true},
+			"vstate-validate":         {Enabled: true},
+			"vstate-plan":             {Enabled: true},
+			"vstate-docs":             {Enabled: true},
+			"vstate-review":           {Enabled: true},
+			"codenavi":                {Enabled: false},
+			"coding-guidelines":       {Enabled: false},
+			"confluence-assistant":    {Enabled: false},
+			"docs-writer":             {Enabled: false},
+			"gh-address-comments":     {Enabled: false},
+			"jira-assistant":          {Enabled: false},
+			"nestjs-modular-monolith": {Enabled: false},
+			"react-native-expert":     {Enabled: false},
+			"shopify-developer":       {Enabled: false},
+			"tlc-spec-driven":         {Enabled: false},
 		},
 		Bootstrap: BootstrapConfig{
 			RulesLocation:  ".vstate/scripts/rules",
@@ -164,6 +193,17 @@ func (c Config) Validate() error {
 	}
 
 	return nil
+}
+
+func (c Config) IsSkillEnabled(name string) bool {
+	if c.Skills == nil {
+		return true
+	}
+	sc, exists := c.Skills[name]
+	if !exists {
+		return true
+	}
+	return sc.Enabled
 }
 
 func mustGetwd() string {
