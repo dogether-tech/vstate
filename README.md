@@ -28,6 +28,12 @@ To verify that all dependencies are installed:
 vstate doctor
 ```
 
+To automatically install missing dependencies:
+
+```bash
+vstate doctor install
+```
+
 ## Quick commands
 
 ```bash
@@ -52,6 +58,12 @@ vstate run -t ../my-project --task TAREFA-001 --context core
 
 # Run without task/context (autodiscovery via vstate.yaml)
 vstate run
+
+# Generate a commit message from staged changes and commit
+vstate commit
+
+# Preview the generated message without committing
+vstate commit --dry-run
 ```
 
 When `vstate init` runs, it creates:

@@ -35,8 +35,12 @@ func main() {
 		if err := runRun(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
+	case "commit":
+		if err := runCommit(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
 	case "doctor":
-		if err := commands.Doctor(); err != nil {
+		if err := runDoctor(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
 	case "version", "--version", "-v":
@@ -112,6 +116,22 @@ func runConfig(args []string) error {
 	}
 }
 
+func runCommit(args []string) error {
+	fs := flag.NewFlagSet("commit", flag.ContinueOnError)
+	dryRun := fs.Bool("dry-run", false, "Only show the proposed message without committing")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return commands.Commit(*dryRun)
+}
+
+func runDoctor(args []string) error {
+	if len(args) > 0 && args[0] == "install" {
+		return commands.DoctorInstall()
+	}
+	return commands.Doctor()
+}
+
 func printUsage() {
 	fmt.Println("vstate - versioned state framework")
 	fmt.Println("")
@@ -119,8 +139,10 @@ func printUsage() {
 	fmt.Println("  vstate init [flags]")
 	fmt.Println("  vstate clear project [--target <dir>]")
 	fmt.Println("  vstate run [--target <dir>] --task TAREFA-001 --context core [--dry-run]")
+	fmt.Println("  vstate commit [--dry-run]")
 	fmt.Println("  vstate config update")
 	fmt.Println("  vstate doctor")
+	fmt.Println("  vstate doctor install")
 	fmt.Println("  vstate version")
 }
 

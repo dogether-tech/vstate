@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,8 +25,8 @@ type installer struct {
 	Args    []string
 }
 
-func Doctor() error {
-	deps := []dependency{
+func allDeps() []dependency {
+	return []dependency{
 		{
 			Name:       "Git",
 			Binary:     "git",
@@ -46,14 +47,31 @@ func Doctor() error {
 			},
 		},
 	}
+}
 
-	fmt.Println("vstate doctor")
-	fmt.Println("=============")
+func Doctor() error {
+	return runDoctor(false)
+}
+
+func DoctorInstall() error {
+	return runDoctor(true)
+}
+
+func runDoctor(autoInstall bool) error {
+	deps := allDeps()
+
+	if autoInstall {
+		fmt.Println("vstate doctor install")
+		fmt.Println("=====================")
+	} else {
+		fmt.Println("vstate doctor")
+		fmt.Println("=============")
+	}
 	fmt.Println()
 
-	allOK := true
+	missing := 0
 
-	for _, dep := range deps {
+	for i, dep := range deps {
 		ver, err := detectVersion(dep.Binary, dep.VersionArg)
 		if err == nil && ver != "" {
 			fmt.Printf("  ✓ %s: %s\n", dep.Name, ver)
@@ -61,28 +79,37 @@ func Doctor() error {
 		}
 
 		fmt.Printf("  ✗ %s: not found\n", dep.Name)
-		allOK = false
+		missing++
+
+		if !autoInstall {
+			docURL := fmt.Sprintf("%s/%s", docsBaseURL, dep.DocFile)
+			fmt.Printf("    → Install manually or run 'vstate doctor install'\n")
+			fmt.Printf("    → Guide: %s\n", docURL)
+			continue
+		}
 
 		if tryInstall(dep) {
 			ver2, err2 := detectVersion(dep.Binary, dep.VersionArg)
 			if err2 == nil && ver2 != "" {
 				fmt.Printf("    ✓ Installed successfully: %s\n", ver2)
+				missing--
 				continue
 			}
 		}
 
-		docURL := fmt.Sprintf("%s/%s", docsBaseURL, dep.DocFile)
-		fmt.Printf("    → Could not auto-install. See: %s\n", docURL)
+		docURL := fmt.Sprintf("%s/%s", docsBaseURL, deps[i].DocFile)
+		fmt.Printf("    ✗ Auto-install failed. See: %s\n", docURL)
 	}
 
 	fmt.Println()
-	if allOK {
+	if missing == 0 {
 		fmt.Println("All dependencies are installed. vstate is ready.")
-	} else {
-		fmt.Println("Some dependencies are missing. Install them and run 'vstate doctor' again.")
+		return nil
 	}
 
-	return nil
+	msg := fmt.Sprintf("%d dependency(ies) missing. Install them and run 'vstate doctor' again.", missing)
+	fmt.Println(msg)
+	return errors.New(msg)
 }
 
 func detectVersion(binary, versionArg string) (string, error) {
@@ -115,7 +142,7 @@ func tryInstall(dep dependency) bool {
 			continue
 		}
 
-		fmt.Printf("    → Trying: %s %s\n", inst.Command, strings.Join(inst.Args, " "))
+		fmt.Printf("    → Installing: %s %s\n", inst.Command, strings.Join(inst.Args, " "))
 
 		cmd := exec.Command(inst.Command, inst.Args...)
 		cmd.Stdin = os.Stdin
