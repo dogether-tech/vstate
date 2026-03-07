@@ -105,3 +105,21 @@ bootstrap:
 - `run` also injects `vstate.yaml` bootstrap data (paths + guardrails).
 - `--task` and `--context` are optional; when omitted, the agent follows `vstate.yaml`.
 - `run` executes `cursor agent` directly with an auto-built prompt.
+
+## Releasing
+
+To create a new release, choose a version (e.g. `1.0.0`). The tag and GitHub Action will build binaries and publish a GitHub Release.
+
+**Option 1 – from the repo (interactive script):**
+
+```bash
+./scripts/release.sh
+```
+
+You’ll be prompted for the version; the script creates the `v<version>` tag and pushes it. The [Release workflow](.github/workflows/release.yml) runs on tag push and publishes the release with binaries.
+
+**Option 2 – from GitHub:**
+
+1. Open **Actions** → **Release** → **Run workflow**.
+2. Enter the version (e.g. `1.0.0`) in the **Version to release** input.
+3. Run the workflow. It creates the tag and pushes it; the subsequent run builds and publishes the release.

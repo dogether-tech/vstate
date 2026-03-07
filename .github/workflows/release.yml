@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 1.0.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  create-tag:
+    if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create and push tag
+        run: |
+          VERSION="${{ inputs.version }}"
+          # Normalize: ensure v prefix
+          TAG="v${VERSION#v}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Get version from tag
+        id: version
+        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Build binaries
+        run: |
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          BASE="vstate_${VERSION}"
+          CGO_ENABLED=0
+          export CGO_ENABLED
+
+          # linux
+          GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_amd64" ./cmd/vstate
+          GOOS=linux GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_arm64" ./cmd/vstate
+
+          # darwin
+          GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_amd64" ./cmd/vstate
+          GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_arm64" ./cmd/vstate
+
+          # windows
+          GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_windows_amd64.exe" ./cmd/vstate
+
+          echo "VERSION=${VERSION}" >> $GITHUB_ENV
+          echo "BASE=${BASE}" >> $GITHUB_ENV
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries
+          path: |
+            vstate_*_linux_*
+            vstate_*_darwin_*
+            vstate_*_windows_*.exe
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ env.VERSION }}
+          body: |
+            ## v${{ env.VERSION }}
+
+            ### Binaries
+
+            | OS     | Arch  | File |
+            |--------|-------|------|
+            | Linux  | amd64 | `vstate_${{ env.VERSION }}_linux_amd64` |
+            | Linux  | arm64 | `vstate_${{ env.VERSION }}_linux_arm64` |
+            | macOS  | amd64 | `vstate_${{ env.VERSION }}_darwin_amd64` |
+            | macOS  | arm64 | `vstate_${{ env.VERSION }}_darwin_arm64` |
+            | Windows| amd64 | `vstate_${{ env.VERSION }}_windows_amd64.exe` |
+
+            ### Install
+
+            Download the binary for your platform, make it executable (Unix), and move it to your PATH.
+          files: |
+            vstate_*_linux_*
+            vstate_*_darwin_*
+            vstate_*_windows_*.exe
+          draft: false
+          generate_release_notes: true
