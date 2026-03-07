@@ -145,8 +145,16 @@ Run `cursor agent --list-models` to see all available models.
 ## Releasing
 
 1. Open **Actions** → **Release** → **Run workflow**.
-2. In the **"Use workflow from"** dropdown, select the branch that contains the code (e.g. `feature/first`, or `main` after merging).
-3. Enter the version (e.g. `1.0.0`) in **Version to release**.
+2. In **"Use workflow from"**, select the branch that contains the code (e.g. `feature/first`, or `main` after merging).
+3. In **"Version bump type"**, choose `patch`, `minor`, or `major`.
 4. Click **Run workflow**.
 
-The workflow checks out the selected branch, creates the tag `v<version>`, builds binaries for Linux/macOS/Windows, and publishes a GitHub Release with the binaries attached.
+The workflow reads the latest existing tag (e.g. `v1.2.3`), increments it according to the bump type, creates the new tag, builds binaries for Linux/macOS/Windows, and publishes a GitHub Release.
+
+| Bump    | Before   | After    |
+|---------|----------|----------|
+| `patch` | `1.2.3`  | `1.2.4`  |
+| `minor` | `1.2.3`  | `1.3.0`  |
+| `major` | `1.2.3`  | `2.0.0`  |
+
+If no previous tag exists, the first release starts at `0.0.1` (patch), `0.1.0` (minor), or `1.0.0` (major).
