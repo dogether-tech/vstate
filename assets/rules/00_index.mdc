@@ -1,0 +1,15 @@
+---
+description: VState rules index and reading order
+alwaysApply: true
+---
+
+# VState Rules Index
+
+Read these rules in order before implementation:
+
+1. [Planning and Scope](mdc:01_planning_and_scope.mdc)
+2. [Architecture and Boundaries](mdc:02_architecture_and_boundaries.mdc)
+3. [Code Quality and Testing](mdc:03_code_quality_and_tests.mdc)
+4. [Operations and Safety](mdc:04_operations_and_safety.mdc)
+
+Use this index as the entry point for every task.

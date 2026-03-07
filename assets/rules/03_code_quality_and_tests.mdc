@@ -1,0 +1,12 @@
+---
+description: Enforce code clarity, error handling, and test discipline
+alwaysApply: true
+---
+
+# Code Quality and Testing
+
+- Prefer clear and maintainable code over clever shortcuts.
+- Handle errors explicitly and add meaningful context.
+- Keep functions focused and avoid hidden side effects.
+- Add tests for critical behavior changes.
+- Do not reduce existing coverage when modifying core paths.

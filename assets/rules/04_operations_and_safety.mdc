@@ -1,0 +1,12 @@
+---
+description: Apply safe operational practices, observability, and incremental delivery
+alwaysApply: true
+---
+
+# Operations and Safety
+
+- Validate changes with repeatable commands whenever possible.
+- Keep logs and metrics meaningful for debugging and audits.
+- Avoid destructive actions unless explicitly requested.
+- Record decisions and outcomes in state/task artifacts.
+- If uncertain, choose the safest incremental path and surface assumptions.
