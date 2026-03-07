@@ -1,57 +1,57 @@
 # vstate
 
-Framework/CLI em Go para aplicar o padrão **Versioned State** em projetos com humanos e LLMs.
+Go CLI/framework to apply the **Versioned State** protocol with humans and LLM agents.
 
-## Primeiros comandos
+## Quick commands
 
 ```bash
-# Inicializa configuração na raiz com backend local
+# Initialize in the current directory (local backend)
 go run ./cmd/vstate init
 
-# Limpa um projeto vstate ja inicializado
+# Clear an initialized vstate project
 go run ./cmd/vstate clear project
 
-# Inicializa em outro diretório de destino
-go run ./cmd/vstate init --target ../meu-projeto
-# atalho
-go run ./cmd/vstate init -t ../meu-projeto
+# Initialize in another target directory
+go run ./cmd/vstate init --target ../my-project
+# shortcut
+go run ./cmd/vstate init -t ../my-project
 
-# Executa fluxo assistido (gera prompt para agente)
+# Run with explicit task/context
 go run ./cmd/vstate run --task TAREFA-001 --context core
 
-# Executa apontando para outro diretorio de projeto vstate
-go run ./cmd/vstate run --target ../meu-projeto --task TAREFA-001 --context core
-# atalho
-go run ./cmd/vstate run -t ../meu-projeto --task TAREFA-001 --context core
+# Run for another target project directory
+go run ./cmd/vstate run --target ../my-project --task TAREFA-001 --context core
+# shortcut
+go run ./cmd/vstate run -t ../my-project --task TAREFA-001 --context core
 
-# Executa sem task/context (modo autodiscovery via instructions/config.md)
+# Run without task/context (autodiscovery via vstate.yaml)
 go run ./cmd/vstate run
 ```
 
-Ao executar `vstate init`, o projeto recebe:
+When `vstate init` runs, it creates:
 
-- `vstate.yaml` na raiz
-- `instructions/` aparente na raiz
-- `.vstate/scripts/rules/` com rules base do vstate
-- `.vstate/scripts/skills/` com skills iniciais
-- `.vstate/state/*` para armazenamento local de estado
+- `vstate.yaml` at project root
+- `instructions/` at project root
+- `.vstate/scripts/rules/` with base vstate rules
+- `.vstate/scripts/skills/` with base skills
+- `.vstate/state/*` for local state storage
 
-Se o projeto ja estiver inicializado, `vstate init` retorna erro e sugere:
+If the project is already initialized, `vstate init` returns an error and suggests:
 
 ```bash
-vstate clear project --target <diretorio>
+vstate clear project --target <directory>
 ```
 
-## Arquivo de configuração
+## Configuration file
 
-O `init` cria `vstate.yaml` (sem ponto) na raiz do projeto.
+`init` creates `vstate.yaml` (without leading dot) at project root.
 
-Exemplo:
+Example:
 
 ```yaml
 version: 1
 project:
-  name: meu-projeto
+  name: my-project
 runtime:
   provider: cursor
 paths:
@@ -68,32 +68,40 @@ storage:
     region: ""
     endpoint: ""
     path_style: false
+bootstrap:
+  rules_location: .vstate/scripts/rules
+  rules_read_order:
+    - .vstate/scripts/rules/00_index.mdc
+  execution_guardrails:
+    - Apply only pending versions for the requested context.
+    - Keep history append-only in state/task artifacts.
+    - Validate changes with reproducible commands.
 ```
 
-## Backends de storage
+## Storage backends
 
-- `local` (default): cria estrutura em `.vstate/`
-- `s3`: já suportado no arquivo de configuração (integração de leitura/escrita será próxima etapa)
+- `local` (default): creates structure under `.vstate/`
+- `s3`: config is supported in `vstate.yaml` (read/write integration is the next step)
 
-## Skills criadas pelo init
+## Skills created by init
 
-O `init` cria skills base em `.vstate/scripts/skills/`:
+`init` creates base skills in `.vstate/scripts/skills/`:
 
-- `vstate-explore`: exploracao de contexto/estado com subagent `explore`
-- `vstate-implement`: implementacao de delta com subagent `generalPurpose`
-- `vstate-validate`: validacao com subagent `shell`
+- `vstate-explore`: state/context exploration with `explore` subagent
+- `vstate-implement`: delta implementation with `generalPurpose` subagent
+- `vstate-validate`: validation with `shell` subagent
 
 ## Rules templates
 
-- As rules de exemplo ficam versionadas no projeto em `assets/rules/` (em ingles e agnosticas de tecnologia).
-- Durante o `init`, elas sao copiadas para `paths.rules_dir` (default: `.vstate/scripts/rules`).
-- O `instructions/config.md` e gerado com referencia explicita para leitura dessas rules em ordem.
+- Rule templates are versioned in `assets/rules/` (English and technology-agnostic).
+- During `init`, they are copied to `paths.rules_dir` (default: `.vstate/scripts/rules`).
+- Rule read order and guardrails are stored in `bootstrap.*` inside `vstate.yaml`.
 
 ## Runtime contexts
 
-- Context markdowns do protocolo vstate ficam em `assets/contexts/general/`.
-- Eles nao sao copiados no `init`.
-- Eles sao inseridos no prompt somente quando `vstate run` e executado.
-- O `run` tambem injeta o conteudo de `instructions/config.md` em runtime.
-- `--task` e `--context` sao opcionais; quando ausentes, o agente segue apenas `config.md`.
-- O `run` executa diretamente `cursor agent` com o prompt montado automaticamente.
+- Protocol context markdown files are stored in `assets/contexts/general/`.
+- They are not copied during `init`.
+- They are injected into the execution prompt only when `vstate run` executes.
+- `run` also injects `vstate.yaml` bootstrap data (paths + guardrails).
+- `--task` and `--context` are optional; when omitted, the agent follows `vstate.yaml`.
+- `run` executes `cursor agent` directly with an auto-built prompt.

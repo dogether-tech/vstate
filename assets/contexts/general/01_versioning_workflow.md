@@ -8,6 +8,13 @@
 4. Update `.vstate/state/last`.
 5. Create or update the corresponding mirrored changelog in `.vstate/state/changes`.
 
+## Minimal context enforcement
+
+- Do **not** traverse old versions by default.
+- Use only the current state snapshot as the starting point.
+- Read older history only when strictly required to resolve the current delta.
+- This rule is mandatory to reduce context usage and improve determinism.
+
 ## Logs and reasoning
 
 - All reasoning and execution flow should be logged in `.vstate/logs/`.
@@ -19,5 +26,5 @@
 
 Read only the files below, in this exact order:
 
-1. `instructions/config.md`
-2. Context-specific instruction files requested by the user.
+1. `vstate.yaml`
+2. Context-specific instruction files from `paths.instructions_dir`.

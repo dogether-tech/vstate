@@ -33,14 +33,13 @@ func Run(opts RunOptions) error {
 
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return fmt.Errorf("falha ao ler %s: %w", cfgPath, err)
+		return fmt.Errorf("failed to read %s: %w", cfgPath, err)
 	}
 
 	instructionsDir := resolveRunPath(targetDir, cfg.Paths.InstructionsDir)
 	rulesDir := resolveRunPath(targetDir, cfg.Paths.RulesDir)
 	skillsDir := resolveRunPath(targetDir, cfg.Paths.SkillsDir)
 	stateBaseDir := resolveRunPath(targetDir, cfg.Storage.Local.BaseDir)
-	configInstructionPath := filepath.Join(instructionsDir, "config.md")
 
 	switch cfg.Storage.Backend {
 	case "local":
@@ -51,15 +50,10 @@ func Run(opts RunOptions) error {
 		// Neste primeiro bootstrap, validamos apenas a configuracao.
 		// A integracao real com S3 sera feita no provider de storage.
 	default:
-		return fmt.Errorf("backend nao suportado: %s", cfg.Storage.Backend)
+		return fmt.Errorf("unsupported backend: %s", cfg.Storage.Backend)
 	}
 
-	configInstructionMarkdown, err := loadProjectConfigMarkdown(configInstructionPath)
-	if err != nil {
-		return err
-	}
-
-	prompt := buildPrompt(cfg, opts, rulesDir, configInstructionMarkdown)
+	prompt := buildPrompt(cfg, opts, rulesDir)
 
 	fmt.Printf("provider: %s\n", cfg.Runtime.Provider)
 	fmt.Printf("target: %s\n", targetDir)
@@ -77,7 +71,7 @@ func Run(opts RunOptions) error {
 	}
 
 	if cfg.Runtime.Provider != "cursor" {
-		return fmt.Errorf("provider nao suportado no run: %s (atualmente apenas cursor)", cfg.Runtime.Provider)
+		return fmt.Errorf("unsupported provider for run: %s (currently only cursor)", cfg.Runtime.Provider)
 	}
 
 	return runCursorAgent(targetDir, prompt)
@@ -92,13 +86,13 @@ func ensureLocalReady(instructionsDir, rulesDir, skillsDir, baseDir string) erro
 	}
 	for _, p := range required {
 		if _, err := os.Stat(p); err != nil {
-			return fmt.Errorf("estrutura local ausente: %s (rode `vstate init`)", p)
+			return fmt.Errorf("missing local structure: %s (run `vstate init`)", p)
 		}
 	}
 	return nil
 }
 
-func buildPrompt(cfg config.Config, opts RunOptions, rulesDir, configInstructionMarkdown string) string {
+func buildPrompt(cfg config.Config, opts RunOptions, rulesDir string) string {
 	contextMarkdown := loadGeneralContextMarkdown()
 	taskLine := opts.TaskID
 	if taskLine == "" {
@@ -110,39 +104,38 @@ func buildPrompt(cfg config.Config, opts RunOptions, rulesDir, configInstruction
 	}
 	followMode := "Targeted mode: task/context provided by flags."
 	if opts.TaskID == "" && opts.Context == "" {
-		followMode = "Autodiscovery mode: follow instructions/config.md as the primary guide."
+		followMode = "Autodiscovery mode: follow vstate.yaml bootstrap/rules as the primary guide."
 	}
 	return fmt.Sprintf(
-		`Voce e um Agente VState.
-Projeto: %s
+		`You are a VState Agent.
+Project: %s
 Task: %s
-Contexto: %s
+Context: %s
 Execution mode: %s
 
-Regras:
-1) Ler estado antes de executar.
-2) Aplicar somente deltas de versao pendentes.
-3) Nao apagar historico, apenas append.
-4) Registrar resultado em state/tasks.
-5) Ler config em `+"`instructions/config.md`"+` e rules em `+"`%s`"+` antes de implementar.
-6) Separar execucao de skills por subagente:
-   - exploracao ampla -> explore subagent
-   - implementacao -> generalPurpose subagent
-   - testes/comandos -> shell subagent
+Rules:
+1) Read state before execution.
+2) Apply only pending version deltas.
+3) Never delete history, append only.
+4) Register results in state/tasks.
+5) Read vstate.yaml to discover paths, rules, and guardrails before implementation.
+6) Split execution by subagent role:
+   - broad exploration -> explore subagent
+   - implementation -> generalPurpose subagent
+   - tests/commands -> shell subagent
 
-Contexto geral de execucao (inserido em runtime pelo comando run):
+General runtime context (injected by run):
 %s
 
-instructions/config.md (inserido em runtime pelo comando run):
+vstate bootstrap (injected by run):
 %s
 `,
 		cfg.Project.Name,
 		taskLine,
 		contextLine,
 		followMode,
-		rulesDir,
 		contextMarkdown,
-		configInstructionMarkdown,
+		buildBootstrapRuntimeContext(cfg, rulesDir),
 	)
 }
 
@@ -172,12 +165,23 @@ func loadGeneralContextMarkdown() string {
 	return strings.Join(sections, "\n\n---\n\n")
 }
 
-func loadProjectConfigMarkdown(path string) (string, error) {
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("nao foi possivel ler %s: %w", path, err)
+func buildBootstrapRuntimeContext(cfg config.Config, resolvedRulesDir string) string {
+	var b strings.Builder
+	b.WriteString("paths:\n")
+	b.WriteString("- instructions_dir: " + cfg.Paths.InstructionsDir + "\n")
+	b.WriteString("- rules_dir: " + resolvedRulesDir + "\n")
+	b.WriteString("- skills_dir: " + cfg.Paths.SkillsDir + "\n")
+	b.WriteString("\nbootstrap.rules_location:\n")
+	b.WriteString("- " + cfg.Bootstrap.RulesLocation + "\n")
+	b.WriteString("\nbootstrap.rules_read_order:\n")
+	for _, rule := range cfg.Bootstrap.RulesReadOrder {
+		b.WriteString("- " + rule + "\n")
 	}
-	return string(content), nil
+	b.WriteString("\nbootstrap.execution_guardrails:\n")
+	for _, g := range cfg.Bootstrap.ExecutionGuardrails {
+		b.WriteString("- " + g + "\n")
+	}
+	return b.String()
 }
 
 func runCursorAgent(workspacePath, prompt string) error {
@@ -195,14 +199,14 @@ func runCursorAgent(workspacePath, prompt string) error {
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return fmt.Errorf("falha ao abrir stdout do agent: %w", err)
+		return fmt.Errorf("failed to open agent stdout: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		return fmt.Errorf("falha ao abrir stderr do agent: %w", err)
+		return fmt.Errorf("failed to open agent stderr: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("falha ao iniciar cursor agent: %w", err)
+		return fmt.Errorf("failed to start cursor agent: %w", err)
 	}
 
 	updates := make(chan streamEvent, 256)
@@ -244,7 +248,7 @@ func runCursorAgent(workspacePath, prompt string) error {
 	renderer.renderFinal(cmdErr)
 
 	if cmdErr != nil {
-		return fmt.Errorf("falha ao executar cursor agent: %w", cmdErr)
+		return fmt.Errorf("failed to execute cursor agent: %w", cmdErr)
 	}
 	return nil
 }

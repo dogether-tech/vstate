@@ -11,11 +11,12 @@ import (
 const FileName = "vstate.yaml"
 
 type Config struct {
-	Version int           `yaml:"version"`
-	Project ProjectConfig `yaml:"project"`
-	Runtime RuntimeConfig `yaml:"runtime"`
-	Paths   PathsConfig   `yaml:"paths"`
-	Storage StorageConfig `yaml:"storage"`
+	Version   int             `yaml:"version"`
+	Project   ProjectConfig   `yaml:"project"`
+	Runtime   RuntimeConfig   `yaml:"runtime"`
+	Paths     PathsConfig     `yaml:"paths"`
+	Storage   StorageConfig   `yaml:"storage"`
+	Bootstrap BootstrapConfig `yaml:"bootstrap"`
 }
 
 type ProjectConfig struct {
@@ -50,6 +51,12 @@ type S3Config struct {
 	PathStyle bool   `yaml:"path_style"`
 }
 
+type BootstrapConfig struct {
+	RulesLocation       string   `yaml:"rules_location"`
+	RulesReadOrder      []string `yaml:"rules_read_order"`
+	ExecutionGuardrails []string `yaml:"execution_guardrails"`
+}
+
 func Default() Config {
 	return Config{
 		Version: 1,
@@ -66,6 +73,15 @@ func Default() Config {
 			Backend: "local",
 			Local: LocalConfig{
 				BaseDir: ".vstate",
+			},
+		},
+		Bootstrap: BootstrapConfig{
+			RulesLocation:  ".vstate/scripts/rules",
+			RulesReadOrder: []string{},
+			ExecutionGuardrails: []string{
+				"Apply only pending versions for the requested context.",
+				"Keep history append-only in state/task artifacts.",
+				"Validate changes with reproducible commands.",
 			},
 		},
 	}
@@ -102,38 +118,44 @@ func Save(path string, cfg Config) error {
 
 func (c Config) Validate() error {
 	if c.Version <= 0 {
-		return errors.New("version deve ser maior que zero")
+		return errors.New("version must be greater than zero")
 	}
 	if c.Runtime.Provider == "" {
-		return errors.New("runtime.provider nao pode ser vazio")
+		return errors.New("runtime.provider cannot be empty")
 	}
 	if c.Runtime.Provider != "cursor" {
-		return errors.New("runtime.provider invalido: use cursor")
+		return errors.New("invalid runtime.provider: use cursor")
 	}
 	if c.Paths.InstructionsDir == "" {
-		return errors.New("paths.instructions_dir nao pode ser vazio")
+		return errors.New("paths.instructions_dir cannot be empty")
 	}
 	if c.Paths.RulesDir == "" {
-		return errors.New("paths.rules_dir nao pode ser vazio")
+		return errors.New("paths.rules_dir cannot be empty")
 	}
 	if c.Paths.SkillsDir == "" {
-		return errors.New("paths.skills_dir nao pode ser vazio")
+		return errors.New("paths.skills_dir cannot be empty")
+	}
+	if c.Bootstrap.RulesLocation == "" {
+		return errors.New("bootstrap.rules_location cannot be empty")
+	}
+	if len(c.Bootstrap.ExecutionGuardrails) == 0 {
+		return errors.New("bootstrap.execution_guardrails cannot be empty")
 	}
 
 	switch c.Storage.Backend {
 	case "local":
 		if c.Storage.Local.BaseDir == "" {
-			return errors.New("storage.local.base_dir nao pode ser vazio")
+			return errors.New("storage.local.base_dir cannot be empty")
 		}
 	case "s3":
 		if c.Storage.S3.Bucket == "" {
-			return errors.New("storage.s3.bucket nao pode ser vazio")
+			return errors.New("storage.s3.bucket cannot be empty")
 		}
 		if c.Storage.S3.Region == "" {
-			return errors.New("storage.s3.region nao pode ser vazio")
+			return errors.New("storage.s3.region cannot be empty")
 		}
 	default:
-		return errors.New("storage.backend invalido: use local ou s3")
+		return errors.New("invalid storage.backend: use local or s3")
 	}
 
 	return nil

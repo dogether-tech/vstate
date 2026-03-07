@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/dogether-tech/vstate/assets"
 	"github.com/dogether-tech/vstate/internal/config"
@@ -48,6 +47,7 @@ func Init(opts InitOptions) error {
 	cfg.Paths.InstructionsDir = opts.InstructionsDir
 	cfg.Paths.RulesDir = opts.RulesDir
 	cfg.Paths.SkillsDir = opts.SkillsDir
+	cfg.Bootstrap.RulesLocation = opts.RulesDir
 
 	switch opts.Backend {
 	case "local", "":
@@ -63,11 +63,7 @@ func Init(opts InitOptions) error {
 		cfg.Storage.S3.Endpoint = opts.Endpoint
 		cfg.Storage.S3.PathStyle = opts.PathStyle
 	default:
-		return errors.New("backend invalido: use local ou s3")
-	}
-
-	if err := config.Save(cfgPath, cfg); err != nil {
-		return err
+		return errors.New("invalid backend: use local or s3")
 	}
 
 	if cfg.Storage.Backend == "local" {
@@ -75,15 +71,24 @@ func Init(opts InitOptions) error {
 			return err
 		}
 	}
-	if err := bootstrapWorkspaceAssets(
+	ruleNames, err := bootstrapWorkspaceAssets(
 		resolvePath(targetDir, cfg.Paths.InstructionsDir),
 		resolvePath(targetDir, cfg.Paths.RulesDir),
 		resolvePath(targetDir, cfg.Paths.SkillsDir),
-	); err != nil {
+	)
+	if err != nil {
+		return err
+	}
+	cfg.Bootstrap.RulesReadOrder = make([]string, 0, len(ruleNames))
+	for _, name := range ruleNames {
+		cfg.Bootstrap.RulesReadOrder = append(cfg.Bootstrap.RulesReadOrder, filepath.ToSlash(filepath.Join(cfg.Bootstrap.RulesLocation, name)))
+	}
+
+	if err := config.Save(cfgPath, cfg); err != nil {
 		return err
 	}
 
-	fmt.Printf("vstate inicializado com sucesso (%s)\n", cfg.Storage.Backend)
+	fmt.Printf("vstate initialized successfully (%s)\n", cfg.Storage.Backend)
 	fmt.Printf("target: %s\n", targetDir)
 	fmt.Printf("config: %s\n", cfgPath)
 	fmt.Printf("instructions: %s\n", cfg.Paths.InstructionsDir)
@@ -102,7 +107,7 @@ func resolvePath(targetDir, p string) string {
 func ensureProjectNotInitialized(targetDir string) error {
 	cfgPath := filepath.Join(targetDir, config.FileName)
 	if _, err := os.Stat(cfgPath); err == nil {
-		return fmt.Errorf("projeto vstate ja inicializado em %s. execute `vstate clear project --target %s` para limpar", targetDir, targetDir)
+		return fmt.Errorf("vstate project is already initialized in %s. run `vstate clear project --target %s` to reset", targetDir, targetDir)
 	}
 	legacyMarkers := []string{
 		filepath.Join(targetDir, ".vstate"),
@@ -113,7 +118,7 @@ func ensureProjectNotInitialized(targetDir string) error {
 	}
 	for _, marker := range legacyMarkers {
 		if _, err := os.Stat(marker); err == nil {
-			return fmt.Errorf("projeto vstate parece ja inicializado em %s. execute `vstate clear project --target %s` para limpar", targetDir, targetDir)
+			return fmt.Errorf("vstate project appears initialized in %s. run `vstate clear project --target %s` to reset", targetDir, targetDir)
 		}
 	}
 	return nil
@@ -140,7 +145,7 @@ func bootstrapLocalState(baseDir string) error {
 	return nil
 }
 
-func bootstrapWorkspaceAssets(instructionsDir, rulesDir, skillsDir string) error {
+func bootstrapWorkspaceAssets(instructionsDir, rulesDir, skillsDir string) ([]string, error) {
 	dirs := []string{
 		instructionsDir,
 		rulesDir,
@@ -151,55 +156,33 @@ func bootstrapWorkspaceAssets(instructionsDir, rulesDir, skillsDir string) error
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	ruleNames, err := assets.RuleFileNames()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, ruleName := range ruleNames {
 		content, readErr := assets.RuleFile(ruleName)
 		if readErr != nil {
-			return readErr
+			return nil, readErr
 		}
 		if err := writeIfMissing(filepath.Join(rulesDir, ruleName), content); err != nil {
-			return err
+			return nil, err
 		}
 	}
-
-	bootstrapContent := buildBootstrapInstructionTemplate(rulesDir, ruleNames)
-	if err := writeIfMissing(filepath.Join(instructionsDir, "config.md"), []byte(bootstrapContent)); err != nil {
-		return err
-	}
 	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-explore", "SKILL.md"), []byte(vstateExploreSkill)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-implement", "SKILL.md"), []byte(vstateImplementSkill)); err != nil {
-		return err
+		return nil, err
 	}
 	if err := writeIfMissing(filepath.Join(skillsDir, "vstate-validate", "SKILL.md"), []byte(vstateValidateSkill)); err != nil {
-		return err
+		return nil, err
 	}
-	return nil
-}
-
-func buildBootstrapInstructionTemplate(rulesDir string, ruleNames []string) string {
-	var b strings.Builder
-	b.WriteString("# VState Config\n\n")
-	b.WriteString("## Rule Loading\n\n")
-	b.WriteString("- Read and follow all VState rules before implementing any task.\n")
-	b.WriteString("- Rules location: `" + filepath.ToSlash(rulesDir) + "`\n")
-	b.WriteString("- Read rules in this exact order:\n")
-	for _, name := range ruleNames {
-		b.WriteString("  - `" + filepath.ToSlash(filepath.Join(rulesDir, name)) + "`\n")
-	}
-	b.WriteString("\n## Execution Guardrails\n\n")
-	b.WriteString("- Apply only pending versions for the requested context.\n")
-	b.WriteString("- Keep history append-only in state/task artifacts.\n")
-	b.WriteString("- Validate changes with reproducible commands.\n")
-	return b.String()
+	return ruleNames, nil
 }
 
 func writeIfMissing(path string, content []byte) error {
@@ -218,7 +201,7 @@ func ClearProject(targetDir string) error {
 	cfgPath := filepath.Join(targetDir, config.FileName)
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		return fmt.Errorf("nao foi possivel ler %s em %s: %w", config.FileName, targetDir, err)
+		return fmt.Errorf("failed to read %s in %s: %w", config.FileName, targetDir, err)
 	}
 
 	paths := []string{
@@ -237,8 +220,8 @@ func ClearProject(targetDir string) error {
 		}
 	}
 
-	fmt.Printf("projeto vstate limpo em %s\n", targetDir)
-	fmt.Println("execute `vstate init` para iniciar novamente")
+	fmt.Printf("vstate project cleared in %s\n", targetDir)
+	fmt.Println("run `vstate init` to start again")
 	return nil
 }
 
