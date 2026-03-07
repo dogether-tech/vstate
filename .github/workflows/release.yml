@@ -1,101 +1,62 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
         description: 'Version to release (e.g. 1.0.0)'
         required: true
         type: string
-      ref:
-        description: 'Branch to build from (use main once code is merged there)'
-        required: false
-        type: string
-        default: 'feature/first'
 
 permissions:
   contents: write
 
 jobs:
   release:
-    if: (github.event_name == 'workflow_dispatch' && inputs.version != '') || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
 
-      - name: Verify Go package path
+      - name: Verify source
         run: |
           if [ ! -d ./cmd/vstate ]; then
-            echo "::error::Directory ./cmd/vstate not found. Set 'Branch to build from' to the branch that contains the CLI (e.g. feature/first or main)."
+            echo "::error::Directory ./cmd/vstate not found. In the GitHub UI, change the 'Use workflow from' dropdown to the branch that contains the code (e.g. feature/first)."
             exit 1
           fi
 
-      - name: Create and push tag (manual run only)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Create and push tag
         run: |
           VERSION="${{ inputs.version }}"
           TAG="v${VERSION#v}"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag "$TAG"
-          git push origin "$TAG"
-          echo "VERSION=${VERSION}" >> $GITHUB_ENV
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists, skipping creation."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+          echo "VERSION=${VERSION#v}" >> $GITHUB_ENV
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: stable
 
-      - name: Get version (from tag when triggered by push)
-        if: github.event_name == 'push'
-        id: version_from_tag
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Set version for build
-        id: version
-        run: |
-          if [ -n "${{ env.VERSION }}" ]; then
-            echo "VERSION=${{ env.VERSION }}" >> $GITHUB_OUTPUT
-          else
-            echo "VERSION=${{ steps.version_from_tag.outputs.VERSION }}" >> $GITHUB_OUTPUT
-          fi
-
       - name: Build binaries
         run: |
-          VERSION="${{ steps.version.outputs.VERSION }}"
+          VERSION="${{ env.VERSION }}"
           BASE="vstate_${VERSION}"
-          CGO_ENABLED=0
-          export CGO_ENABLED
+          export CGO_ENABLED=0
 
-          # linux
-          GOOS=linux GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_amd64" ./cmd/vstate
-          GOOS=linux GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_arm64" ./cmd/vstate
-
-          # darwin
-          GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_amd64" ./cmd/vstate
-          GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_arm64" ./cmd/vstate
-
-          # windows
+          GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_amd64"       ./cmd/vstate
+          GOOS=linux  GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_arm64"       ./cmd/vstate
+          GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_amd64"      ./cmd/vstate
+          GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_arm64"      ./cmd/vstate
           GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_windows_amd64.exe" ./cmd/vstate
-
-          echo "VERSION=${VERSION}" >> $GITHUB_ENV
-          echo "BASE=${BASE}" >> $GITHUB_ENV
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-binaries
-          path: |
-            vstate_*_linux_*
-            vstate_*_darwin_*
-            vstate_*_windows_*.exe
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -105,17 +66,13 @@ jobs:
           body: |
             ## v${{ env.VERSION }}
 
-            ### Binaries
-
-            | OS     | Arch  | File |
-            |--------|-------|------|
-            | Linux  | amd64 | `vstate_${{ env.VERSION }}_linux_amd64` |
-            | Linux  | arm64 | `vstate_${{ env.VERSION }}_linux_arm64` |
-            | macOS  | amd64 | `vstate_${{ env.VERSION }}_darwin_amd64` |
-            | macOS  | arm64 | `vstate_${{ env.VERSION }}_darwin_arm64` |
-            | Windows| amd64 | `vstate_${{ env.VERSION }}_windows_amd64.exe` |
-
-            ### Install
+            | OS      | Arch  | File |
+            |---------|-------|------|
+            | Linux   | amd64 | `vstate_${{ env.VERSION }}_linux_amd64` |
+            | Linux   | arm64 | `vstate_${{ env.VERSION }}_linux_arm64` |
+            | macOS   | amd64 | `vstate_${{ env.VERSION }}_darwin_amd64` |
+            | macOS   | arm64 | `vstate_${{ env.VERSION }}_darwin_arm64` |
+            | Windows | amd64 | `vstate_${{ env.VERSION }}_windows_amd64.exe` |
 
             Download the binary for your platform, make it executable (Unix), and move it to your PATH.
           files: |

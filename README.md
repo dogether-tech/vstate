@@ -108,34 +108,9 @@ bootstrap:
 
 ## Releasing
 
-The release workflow always builds from branch **main**. Ensure **main** on GitHub contains the CLI (`cmd/vstate`, `go.mod`, etc.) before running a release.
-
-**Before your first release** (if the code is on another branch, e.g. `feature/first`):
-
-```bash
-git checkout main
-git pull origin main
-git merge feature/first
-git push origin main
-```
-
-Then run a release (option 1 or 2 below).
-
----
-
-To create a new release, choose a version (e.g. `1.0.0`). The tag and GitHub Action will build binaries and publish a GitHub Release.
-
-**Option 1 – from the repo (interactive script):**
-
-```bash
-./scripts/release.sh
-```
-
-You’ll be prompted for the version; the script creates the `v<version>` tag and pushes it. The [Release workflow](.github/workflows/release.yml) runs on tag push and publishes the release with binaries.
-
-**Option 2 – from GitHub:**
-
 1. Open **Actions** → **Release** → **Run workflow**.
-2. Enter the version (e.g. `1.0.0`) in **Version to release**.
-3. **Branch to build from** is optional: it defaults to `feature/first` so the release works before code is on main; switch to `main` after merging.
-4. Run the workflow.
+2. In the **"Use workflow from"** dropdown, select the branch that contains the code (e.g. `feature/first`, or `main` after merging).
+3. Enter the version (e.g. `1.0.0`) in **Version to release**.
+4. Click **Run workflow**.
+
+The workflow checks out the selected branch, creates the tag `v<version>`, builds binaries for Linux/macOS/Windows, and publishes a GitHub Release with the binaries attached.
