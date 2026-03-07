@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -54,7 +53,18 @@ func ConfigUpdate(currentVersion string) error {
 		return fmt.Errorf("cannot determine binary location: %w", err)
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(selfPath), "vstate-update-*")
+	if !canWrite(selfPath) && !canWriteDir(filepath.Dir(selfPath)) {
+		if os.Geteuid() != 0 {
+			fmt.Printf("\nNo write permission to %s\n", selfPath)
+			fmt.Println("Run again with sudo:")
+			fmt.Println("")
+			fmt.Printf("  sudo vstate config update\n")
+			fmt.Println("")
+			return fmt.Errorf("permission denied: cannot write to %s", selfPath)
+		}
+	}
+
+	tmp, err := os.CreateTemp(os.TempDir(), "vstate-update-*")
 	if err != nil {
 		return fmt.Errorf("failed to create temp file: %w", err)
 	}
@@ -83,15 +93,8 @@ func ConfigUpdate(currentVersion string) error {
 		return fmt.Errorf("failed to chmod: %w", err)
 	}
 
-	if canWrite(selfPath) {
-		if err := replaceFile(tmpPath, selfPath); err != nil {
-			return err
-		}
-	} else {
-		fmt.Println("Need sudo to replace the binary.")
-		if err := sudoReplace(tmpPath, selfPath); err != nil {
-			return err
-		}
+	if err := replaceFile(tmpPath, selfPath); err != nil {
+		return err
 	}
 
 	fmt.Printf("Updated vstate to v%s (%s)\n", latest, selfPath)
@@ -151,6 +154,17 @@ func canWrite(path string) bool {
 	return true
 }
 
+func canWriteDir(dir string) bool {
+	tmp, err := os.CreateTemp(dir, ".vstate-perm-check-*")
+	if err != nil {
+		return false
+	}
+	name := tmp.Name()
+	tmp.Close()
+	os.Remove(name)
+	return true
+}
+
 func replaceFile(src, dst string) error {
 	if err := os.Rename(src, dst); err != nil {
 		return fmt.Errorf("failed to replace binary: %w", err)
@@ -158,13 +172,3 @@ func replaceFile(src, dst string) error {
 	return nil
 }
 
-func sudoReplace(src, dst string) error {
-	cmd := exec.Command("sudo", "mv", src, dst)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("sudo mv failed: %w", err)
-	}
-	return nil
-}

@@ -22,6 +22,12 @@ Or, if vstate is already installed:
 vstate config update
 ```
 
+To verify that all dependencies are installed:
+
+```bash
+vstate doctor
+```
+
 ## Quick commands
 
 ```bash

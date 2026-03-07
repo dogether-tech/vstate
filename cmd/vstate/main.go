@@ -35,6 +35,10 @@ func main() {
 		if err := runRun(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
+	case "doctor":
+		if err := commands.Doctor(); err != nil {
+			exitWithError(err)
+		}
 	case "version", "--version", "-v":
 		fmt.Printf("vstate %s\n", version)
 	case "help", "--help", "-h":
@@ -116,6 +120,7 @@ func printUsage() {
 	fmt.Println("  vstate clear project [--target <dir>]")
 	fmt.Println("  vstate run [--target <dir>] --task TAREFA-001 --context core [--dry-run]")
 	fmt.Println("  vstate config update")
+	fmt.Println("  vstate doctor")
 	fmt.Println("  vstate version")
 }
 
