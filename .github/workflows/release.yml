@@ -11,9 +11,10 @@ on:
         required: true
         type: string
       ref:
-        description: 'Branch or ref to build (e.g. feature/first); leave empty for default branch'
+        description: 'Branch or ref to build (e.g. feature/first); leave empty to try feature/first then default branch'
         required: false
         type: string
+        default: 'feature/first'
 
 permissions:
   contents: write
@@ -28,6 +29,13 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref != '' && inputs.ref || github.ref }}
+
+      - name: Verify Go package path
+        run: |
+          if [ ! -d ./cmd/vstate ]; then
+            echo "::error::Directory ./cmd/vstate not found. Set 'Branch or ref to build' to the branch that contains the CLI (e.g. feature/first or main)."
+            exit 1
+          fi
 
       - name: Create and push tag (manual run only)
         if: github.event_name == 'workflow_dispatch'
