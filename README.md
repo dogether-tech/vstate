@@ -121,5 +121,5 @@ You’ll be prompted for the version; the script creates the `v<version>` tag an
 **Option 2 – from GitHub:**
 
 1. Open **Actions** → **Release** → **Run workflow**.
-2. Enter the version (e.g. `1.0.0`) in the **Version to release** input. If the code to release is not on the default branch, set **Branch or ref to build** (e.g. `feature/first`).
-3. Run the workflow. It creates the tag and pushes it, then builds and publishes the release.
+2. Enter the version (e.g. `1.0.0`) in the **Version to release** input.
+3. Run the workflow. It checks out **main**, creates the tag and pushes it, then builds and publishes the release.
