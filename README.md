@@ -2,6 +2,14 @@
 
 Go CLI/framework to apply the **Versioned State** protocol with humans and LLM agents.
 
+## Install
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/dogether-tech/vstate/main/install.sh)"
+```
+
+This detects your OS and architecture, downloads the latest release binary, and installs it to `/usr/local/bin`.
+
 ## Quick commands
 
 ```bash
