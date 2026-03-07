@@ -3,11 +3,11 @@ package commands
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 )
 
@@ -35,13 +35,16 @@ func Commit(dryRun bool) error {
 
 	prompt := buildCommitPrompt(diff, files)
 
-	message, err := runCursorAgentForOutput(prompt)
+	raw, err := runCursorAgentForOutput(prompt)
 	if err != nil {
 		return fmt.Errorf("failed to generate commit message: %w", err)
 	}
 
-	message = cleanCommitMessage(message)
+	message := cleanCommitMessage(raw)
 	if message == "" {
+		fmt.Fprintln(os.Stderr, "[debug] raw agent output:")
+		fmt.Fprintln(os.Stderr, raw)
+		fmt.Fprintln(os.Stderr, "[/debug]")
 		return errors.New("agent returned an empty commit message")
 	}
 
@@ -113,55 +116,36 @@ func stagedFiles() ([]string, error) {
 }
 
 func buildCommitPrompt(diff string, files []string) string {
-	return fmt.Sprintf(`You are a commit message generator.
+	return fmt.Sprintf(`TASK: Output a git commit message. Output NOTHING else.
 
-Analyze the git diff below and generate a concise, conventional commit message in English.
+FORMAT (Conventional Commits):
+<type>(<scope>): <short description>
 
-Rules:
-- Use conventional commits format: type(scope): description
-- Types: feat, fix, refactor, docs, chore, test, style, ci, build
-- Keep the first line under 72 characters
-- If needed, add a blank line and bullet points for details
-- Be specific about what changed, not how
-- Write ONLY the commit message, nothing else. No explanations, no markdown, no code blocks
+<optional body with bullet points>
 
-Staged files:
+TYPES: feat, fix, refactor, docs, chore, test, style, ci, build
+RULES:
+- First line MUST be under 72 characters
+- Describe WHAT changed, not HOW
+- English only
+- Do NOT explain your reasoning
+- Do NOT include markdown or code blocks
+- Output ONLY the final commit message, starting immediately with the type
+
+FILES:
 %s
 
-Diff:
+DIFF:
 %s`, strings.Join(files, "\n"), diff)
 }
 
 func runCursorAgentForOutput(prompt string) (string, error) {
-	jsonResult, jsonErr := runAgentWithFormat(prompt, "stream-json")
-	if jsonErr == nil {
-		result := extractAssistantText(jsonResult)
-		if result != "" {
-			return result, nil
-		}
-	}
-
-	plainResult, plainErr := runAgentWithFormat(prompt, "")
-	if plainErr != nil {
-		if jsonErr != nil {
-			return "", fmt.Errorf("cursor agent failed: %w", jsonErr)
-		}
-		return "", fmt.Errorf("cursor agent failed: %w", plainErr)
-	}
-
-	return strings.TrimSpace(plainResult), nil
-}
-
-func runAgentWithFormat(prompt, format string) (string, error) {
 	args := []string{
 		"agent",
 		"--print",
 		"--force",
+		prompt,
 	}
-	if format != "" {
-		args = append(args, "--output-format", format)
-	}
-	args = append(args, prompt)
 
 	cmd := exec.Command("cursor", args...)
 	var stdout, stderr bytes.Buffer
@@ -169,77 +153,83 @@ func runAgentWithFormat(prompt, format string) (string, error) {
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("cursor agent: %w\nstderr: %s", err, stderr.String())
+		return "", fmt.Errorf("cursor agent failed: %w\nstderr: %s", err, stderr.String())
 	}
 
-	return stdout.String(), nil
-}
-
-func extractAssistantText(raw string) string {
-	var parts []string
-	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(line), &obj); err != nil {
-			continue
-		}
-
-		for _, key := range []string{"content", "text", "message", "delta", "value"} {
-			if text, ok := obj[key].(string); ok && text != "" {
-				parts = append(parts, text)
-				break
-			}
-			if nested, ok := obj[key].(map[string]any); ok {
-				for _, innerKey := range []string{"content", "text", "value"} {
-					if text, ok := nested[innerKey].(string); ok && text != "" {
-						parts = append(parts, text)
-						break
-					}
-				}
-			}
-		}
+	raw := stdout.String()
+	if strings.TrimSpace(raw) != "" {
+		return raw, nil
 	}
 
-	return strings.Join(parts, "")
+	return stderr.String(), nil
 }
 
-func extractPlainText(raw string) string {
-	var nonJSON []string
-	for _, line := range strings.Split(raw, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		var obj map[string]any
-		if json.Unmarshal([]byte(trimmed), &obj) == nil {
-			continue
-		}
-		nonJSON = append(nonJSON, trimmed)
-	}
-	return strings.Join(nonJSON, "\n")
-}
+
+var conventionalCommitRe = regexp.MustCompile(
+	`^(feat|fix|refactor|docs|chore|test|style|ci|build|perf|revert)(\(.+?\))?!?:\s+.+`,
+)
 
 func cleanCommitMessage(msg string) string {
 	msg = strings.TrimSpace(msg)
 
-	msg = strings.TrimPrefix(msg, "```")
-	msg = strings.TrimSuffix(msg, "```")
+	msg = strings.ReplaceAll(msg, "```", "")
 	msg = strings.TrimSpace(msg)
 
-	var lines []string
-	for _, line := range strings.Split(msg, "\n") {
+	lines := strings.Split(msg, "\n")
+
+	headerIdx := -1
+	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") {
-			continue
+		if conventionalCommitRe.MatchString(trimmed) {
+			headerIdx = i
+			break
 		}
-		lines = append(lines, line)
 	}
 
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	if headerIdx >= 0 {
+		var result []string
+		for _, line := range lines[headerIdx:] {
+			trimmed := strings.TrimSpace(line)
+			if isThinkingLine(trimmed) {
+				break
+			}
+			result = append(result, line)
+		}
+		return strings.TrimSpace(strings.Join(result, "\n"))
+	}
+
+	var cleaned []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if isThinkingLine(trimmed) {
+			continue
+		}
+		cleaned = append(cleaned, line)
+	}
+	return strings.TrimSpace(strings.Join(cleaned, "\n"))
+}
+
+func isThinkingLine(line string) bool {
+	lower := strings.ToLower(line)
+	thinkingPrefixes := []string{
+		"the user want",
+		"looking at the",
+		"let me ",
+		"i need to",
+		"i should",
+		"i'll ",
+		"this is a ",
+		"based on the ",
+		"analyzing ",
+		"here's ",
+		"here is ",
+	}
+	for _, prefix := range thinkingPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func gitCommit(message string) error {
