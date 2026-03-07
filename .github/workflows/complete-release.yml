@@ -53,12 +53,6 @@ jobs:
           go build -o ./vstate ./cmd/vstate
           ./vstate doctor
 
-      - name: Doctor install (if dependencies missing)
-        if: steps.doctor_check.outcome == 'failure'
-        run: |
-          ./vstate doctor install
-          ./vstate doctor
-
   release:
     runs-on: ubuntu-latest
     needs: test
