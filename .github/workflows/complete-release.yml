@@ -1,0 +1,160 @@
+name: Complete Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump type'
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Verify source
+        run: |
+          if [ ! -d ./cmd/vstate ]; then
+            echo "::error::Directory ./cmd/vstate not found. In the GitHub UI, change the 'Use workflow from' dropdown to the branch that contains the code (e.g. feature/first)."
+            exit 1
+          fi
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test -v -race -count=1 ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Doctor
+        id: doctor_check
+        continue-on-error: true
+        run: |
+          go build -o ./vstate ./cmd/vstate
+          ./vstate doctor
+
+      - name: Doctor install (if dependencies missing)
+        if: steps.doctor_check.outcome == 'failure'
+        run: |
+          ./vstate doctor install
+          ./vstate doctor
+
+  release:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Compute next version
+        id: next
+        run: |
+          LATEST_TAG="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+
+          if [ -z "$LATEST_TAG" ]; then
+            MAJOR=0; MINOR=0; PATCH=0
+          else
+            VERSION="${LATEST_TAG#v}"
+            MAJOR="$(echo "$VERSION" | cut -d. -f1)"
+            MINOR="$(echo "$VERSION" | cut -d. -f2)"
+            PATCH="$(echo "$VERSION" | cut -d. -f3)"
+          fi
+
+          echo "Previous: ${MAJOR}.${MINOR}.${PATCH} (tag: ${LATEST_TAG:-none})"
+
+          case "${{ inputs.bump }}" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
+          esac
+
+          NEXT="${MAJOR}.${MINOR}.${PATCH}"
+          echo "Next:     ${NEXT}"
+          echo "VERSION=${NEXT}" >> $GITHUB_OUTPUT
+
+      - name: Create and push tag
+        run: |
+          VERSION="${{ steps.next.outputs.VERSION }}"
+          TAG="v${VERSION}"
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "VERSION=${VERSION}" >> $GITHUB_ENV
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Build binaries
+        run: |
+          VERSION="${{ env.VERSION }}"
+          BASE="vstate_${VERSION}"
+          export CGO_ENABLED=0
+
+          GOOS=linux  GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_amd64"       ./cmd/vstate
+          GOOS=linux  GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_linux_arm64"       ./cmd/vstate
+          GOOS=darwin GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_amd64"      ./cmd/vstate
+          GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_arm64"      ./cmd/vstate
+          GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_windows_amd64.exe" ./cmd/vstate
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: v${{ env.VERSION }}
+          body: |
+            ## v${{ env.VERSION }}
+
+            | OS      | Arch  | File |
+            |---------|-------|------|
+            | Linux   | amd64 | `vstate_${{ env.VERSION }}_linux_amd64` |
+            | Linux   | arm64 | `vstate_${{ env.VERSION }}_linux_arm64` |
+            | macOS   | amd64 | `vstate_${{ env.VERSION }}_darwin_amd64` |
+            | macOS   | arm64 | `vstate_${{ env.VERSION }}_darwin_arm64` |
+            | Windows | amd64 | `vstate_${{ env.VERSION }}_windows_amd64.exe` |
+
+            Download the binary for your platform, make it executable (Unix), and move it to your PATH.
+          files: |
+            vstate_*_linux_*
+            vstate_*_darwin_*
+            vstate_*_windows_*.exe
+          draft: false
+          generate_release_notes: true

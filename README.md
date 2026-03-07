@@ -156,12 +156,27 @@ Run `cursor agent --list-models` to see all available models.
 
 ## Releasing
 
-1. Open **Actions** → **Release** → **Run workflow**.
-2. In **"Use workflow from"**, select the branch that contains the code (e.g. `feature/first`, or `main` after merging).
+There are two release workflows:
+
+### Dry Release (validate without publishing)
+
+1. Open **Actions** → **Dry Release** → **Run workflow**.
+2. In **"Use workflow from"**, select the branch that contains the code.
 3. In **"Version bump type"**, choose `patch`, `minor`, or `major`.
 4. Click **Run workflow**.
 
-The workflow reads the latest existing tag (e.g. `v1.2.3`), increments it according to the bump type, creates the new tag, builds binaries for Linux/macOS/Windows, and publishes a GitHub Release.
+This runs all tests (`go test`, `go vet`, `doctor`), builds all binaries, and reports a summary — but **does not create a tag or publish a release**. Use it to validate before publishing.
+
+### Complete Release (test + publish)
+
+1. Open **Actions** → **Complete Release** → **Run workflow**.
+2. In **"Use workflow from"**, select the branch that contains the code.
+3. In **"Version bump type"**, choose `patch`, `minor`, or `major`.
+4. Click **Run workflow**.
+
+This first runs all tests. Only if tests pass, it computes the next version, creates the tag, builds binaries, and publishes a GitHub Release.
+
+### Version bump rules
 
 | Bump    | Before   | After    |
 |---------|----------|----------|

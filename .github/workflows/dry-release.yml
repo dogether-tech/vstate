@@ -1,4 +1,4 @@
-name: Release
+name: Dry Release
 
 on:
   workflow_dispatch:
@@ -13,10 +13,10 @@ on:
           - major
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  dry-release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -65,28 +65,36 @@ jobs:
 
           NEXT="${MAJOR}.${MINOR}.${PATCH}"
           echo "Next:     ${NEXT}"
-          echo "VERSION=${NEXT}" >> $GITHUB_OUTPUT
-
-      - name: Create and push tag
-        run: |
-          VERSION="${{ steps.next.outputs.VERSION }}"
-          TAG="v${VERSION}"
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists."
-            exit 1
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag "$TAG"
-          git push origin "$TAG"
-          echo "VERSION=${VERSION}" >> $GITHUB_ENV
+          echo "VERSION=${NEXT}" >> $GITHUB_ENV
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version: stable
 
-      - name: Build binaries
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test -v -race -count=1 ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Doctor
+        id: doctor_check
+        continue-on-error: true
+        run: |
+          go build -o ./vstate ./cmd/vstate
+          ./vstate doctor
+
+      - name: Doctor install (if dependencies missing)
+        if: steps.doctor_check.outcome == 'failure'
+        run: |
+          ./vstate doctor install
+          ./vstate doctor
+
+      - name: Build binaries (verify)
         run: |
           VERSION="${{ env.VERSION }}"
           BASE="vstate_${VERSION}"
@@ -98,26 +106,14 @@ jobs:
           GOOS=darwin GOARCH=arm64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_darwin_arm64"      ./cmd/vstate
           GOOS=windows GOARCH=amd64 go build -ldflags "-s -w -X main.version=${VERSION}" -o "${BASE}_windows_amd64.exe" ./cmd/vstate
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VERSION }}
-          name: v${{ env.VERSION }}
-          body: |
-            ## v${{ env.VERSION }}
-
-            | OS      | Arch  | File |
-            |---------|-------|------|
-            | Linux   | amd64 | `vstate_${{ env.VERSION }}_linux_amd64` |
-            | Linux   | arm64 | `vstate_${{ env.VERSION }}_linux_arm64` |
-            | macOS   | amd64 | `vstate_${{ env.VERSION }}_darwin_amd64` |
-            | macOS   | arm64 | `vstate_${{ env.VERSION }}_darwin_arm64` |
-            | Windows | amd64 | `vstate_${{ env.VERSION }}_windows_amd64.exe` |
-
-            Download the binary for your platform, make it executable (Unix), and move it to your PATH.
-          files: |
-            vstate_*_linux_*
-            vstate_*_darwin_*
-            vstate_*_windows_*.exe
-          draft: false
-          generate_release_notes: true
+      - name: Summary
+        run: |
+          echo "## Dry Release Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version:** v${{ env.VERSION }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Bump:** ${{ inputs.bump }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Tests:** passed" >> $GITHUB_STEP_SUMMARY
+          echo "- **Binaries:** built successfully" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "No tag was created and no release was published." >> $GITHUB_STEP_SUMMARY
+          echo "Run **Complete Release** to publish this version." >> $GITHUB_STEP_SUMMARY
