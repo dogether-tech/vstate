@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/dogether-tech/vstate/internal/commands"
 )
@@ -33,6 +34,10 @@ func main() {
 		}
 	case "run":
 		if err := runRun(os.Args[2:]); err != nil {
+			exitWithError(err)
+		}
+	case "agent":
+		if err := runAgent(os.Args[2:]); err != nil {
 			exitWithError(err)
 		}
 	case "commit":
@@ -204,11 +209,41 @@ func runRemove(args []string) error {
 	}
 }
 
-func runDoctor(args []string) error {
-	if len(args) > 0 && args[0] == "install" {
-		return commands.DoctorInstall()
+func runAgent(args []string) error {
+	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
+	var opts commands.AgentOptions
+	fs.StringVar(&opts.Files, "files", "", "Comma-separated file paths to include as context")
+	fs.BoolVar(&opts.Git, "git", false, "Use git-changed files as context")
+	fs.BoolVar(&opts.Instructions, "instructions", false, "Use vstate instruction files as context")
+	fs.StringVar(&opts.Model, "model", "", "LLM model name (default: deepseek-r1:32b)")
+	fs.StringVar(&opts.Endpoint, "endpoint", "", "LLM endpoint URL (default: http://localhost:11434)")
+	fs.BoolVar(&opts.DryRun, "dry-run", false, "Show prompt without executing")
+	fs.BoolVar(&opts.Yes, "yes", false, "Skip confirmation prompt")
+	fs.BoolVar(&opts.Yes, "y", false, "Shortcut for --yes")
+
+	if err := fs.Parse(args); err != nil {
+		return err
 	}
-	return commands.Doctor()
+
+	userRequest := strings.Join(fs.Args(), " ")
+	return commands.Agent(opts, userRequest)
+}
+
+func runDoctor(args []string) error {
+	includeAgent := false
+	install := false
+	for _, a := range args {
+		switch a {
+		case "install":
+			install = true
+		case "--agent":
+			includeAgent = true
+		}
+	}
+	if install {
+		return commands.DoctorInstall(includeAgent)
+	}
+	return commands.Doctor(includeAgent)
 }
 
 func printUsage() {
@@ -221,6 +256,7 @@ func printUsage() {
 	fmt.Println("Usage:")
 	fmt.Println("  vstate init [flags]              Initialize a new vstate project")
 	fmt.Println("  vstate run [flags]               Run the agent with vstate protocol")
+	fmt.Println("  vstate agent [flags] \"<prompt>\"   Run local LLM agent (SEARCH/REPLACE)")
 	fmt.Println("  vstate commit [--dry-run]        Generate commit message from staged changes")
 	fmt.Println("  vstate clear project [flags]     Clear an initialized project")
 	fmt.Println()
@@ -235,7 +271,8 @@ func printUsage() {
 	fmt.Println("Maintenance:")
 	fmt.Println("  vstate config update             Update vstate to the latest version")
 	fmt.Println("  vstate doctor                    Check dependencies")
-	fmt.Println("  vstate doctor install             Auto-install missing dependencies")
+	fmt.Println("  vstate doctor install             Auto-install core dependencies")
+	fmt.Println("  vstate doctor install --agent     Also install agent deps (Ollama + model)")
 	fmt.Println("  vstate version                   Show version")
 }
 

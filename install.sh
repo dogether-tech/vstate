@@ -128,6 +128,10 @@ main() {
 
   echo ""
   echo "vstate v${version} installed to ${install_dir}/${BINARY}"
+  echo ""
+  echo "Run 'vstate doctor install' to set up core dependencies."
+  echo "Run 'vstate doctor install --agent' to also install local LLM (Ollama)."
+  echo ""
   echo "Run 'vstate help' to get started."
 }
 
